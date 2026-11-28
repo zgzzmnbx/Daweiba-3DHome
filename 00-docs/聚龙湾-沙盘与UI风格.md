@@ -12,4 +12,6 @@
 让沙盘占据主画面。顶部集中一条线性图标工具栏，左侧放概况，右侧按点选展示详情。浮层共用炭灰底色、细边框和小圆角，开合时按剩余空间调整取景。模型高亮与面板选中同步，可用颜色、灯光或动线表现主题相关状态。需要示例数据时标注「演示」。
 ```
 
-风格来自聚龙湾的三项实现。界面布局决定相机取景，材质和几何轮廓共同塑造体块，模型与面板共享交互状态。[相机取景](../web/viewer.js) · [模型材质](../web/model.js) · [轮廓渲染](../web/ink.js) · [状态同步](../web/app.js)
+## 可选源码参考
+
+上面的提示词可以单独使用。需要参考实现时，可直接读取聚龙湾已公开的源码。[相机取景](https://raw.githubusercontent.com/zgzzmnbx/Daweiba-3DHome/cccbb757a74c218cb805f89c8ca6e4d6d64fb472/web/viewer.js) · [模型材质](https://raw.githubusercontent.com/zgzzmnbx/Daweiba-3DHome/cccbb757a74c218cb805f89c8ca6e4d6d64fb472/web/model.js) · [轮廓渲染](https://raw.githubusercontent.com/zgzzmnbx/Daweiba-3DHome/cccbb757a74c218cb805f89c8ca6e4d6d64fb472/web/ink.js) · [状态同步](https://raw.githubusercontent.com/zgzzmnbx/Daweiba-3DHome/cccbb757a74c218cb805f89c8ca6e4d6d64fb472/web/app.js)
