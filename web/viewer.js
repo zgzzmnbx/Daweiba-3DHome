@@ -1,7 +1,7 @@
 import { rooms, roomAt, footprint, anchors } from './plan.js';
 import { icon } from './icons.js';
 
-export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) {
+export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, onLoss) {
   const [T, { OrbitControls }, { buildApartment, horizontalSurface }, { createInkPass }] = await Promise.all([
     import('three'),
     import('./vendor/three/OrbitControls.js'),
@@ -74,6 +74,7 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
     activeId = 'living',
     showAll = false,
     fullWalls = false,
+    portraitAngle = false,
     mode = 'iso',
     shown = true,
     request = 0,
@@ -127,29 +128,36 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   }
   function resize() {
     const r = mount.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    width = r.width;
-    height = r.height;
-    // Subpixel ink stays continuous on 1× displays. Cap the total drawing
-    // area as well as DPR so an ultrawide screen doesn't inflate both passes.
-    const density = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1), Math.sqrt(2400000 / (width * height)));
-    renderer.setDrawingBufferSize(width, height, density);
-    ink.resize(width, height);
-    const ratio = width / height;
-    const vertical = mode === 'top' ? 10.35 : fullWalls ? 10.9 : 9.03;
-    const horizontal = mode === 'top' ? 10.6 : fullWalls ? 13.8 : 13.3;
-    const half = Math.max(vertical, horizontal / ratio) / 2;
-    Object.assign(camera, { top: half, bottom: -half, left: -half * ratio, right: half * ratio });
-    camera.updateProjectionMatrix();
+    const safe = frame.getBoundingClientRect();
+    if (!r.width || !r.height || safe.width < 1 || safe.height < 1) return;
+    if (r.width !== width || r.height !== height) {
+      width = r.width;
+      height = r.height;
+      // Limit both full-screen render targets while keeping the linework continuous.
+      const density = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1), Math.sqrt(2400000 / (width * height)));
+      renderer.setDrawingBufferSize(width, height, density);
+      ink.resize(width, height);
+    }
+    const vertical = mode === 'top' ? 10.35 : fullWalls ? 10.9 : portraitAngle ? 10.2 : 9.03;
+    const horizontal = mode === 'top' ? 10.6 : portraitAngle ? 11.7 : fullWalls ? 13.8 : 13.3;
+    const unit = Math.max(vertical / safe.height, horizontal / safe.width);
+    const halfW = width * unit / 2, halfH = height * unit / 2;
+    Object.assign(camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
+    // Render the whole background, but compose the apartment in the visible space between cards.
+    // A view offset (in canvas coordinates) keeps the framing stable as OrbitControls changes zoom.
+    const offsetX = (width - safe.width) / 2 - (safe.left - r.left);
+    const offsetY = (height - safe.height) / 2 - (safe.top - r.top);
+    camera.setViewOffset(width, height, offsetX, offsetY, width, height);
     redraw();
   }
   function reset() {
     control.target.copy(center);
     if (fullWalls && mode === 'iso') control.target.y = fullCenterY;
+    portraitAngle = mount.clientWidth < mount.clientHeight;
+    const eye = mode === 'top' ? new T.Vector3(0, 26, 0.002)
+      : portraitAngle ? new T.Vector3(2.4, 22, 10.4) : new T.Vector3(10.5, 16.4, 16.5);
     camera.up.set(0, 1, 0);
-    camera.position
-      .copy(control.target)
-      .add(mode === 'top' ? new T.Vector3(0, 26, 0.002) : new T.Vector3(10.5, 16.4, 16.5));
+    camera.position.copy(control.target).add(eye);
     if (mode === 'top') camera.up.set(0, 0, -1);
     camera.lookAt(control.target);
     camera.zoom = 1;
@@ -232,7 +240,9 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) redraw();
   });
-  new ResizeObserver(resize).observe(mount);
+  const layout = new ResizeObserver(resize);
+  layout.observe(mount);
+  layout.observe(frame);
   reset();
   select(activeId);
   return {

@@ -16,6 +16,8 @@ const paths = {
   minus: '<path d="M5 12h14"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
   frame: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><circle cx="12" cy="12" r="3"/>',
+  expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+  collapse: '<path d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/>',
   sofa: '<path d="M5.5 12V8.5a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3V12M4 11a2 2 0 0 1 2 2v1h12v-1a2 2 0 1 1 4 0v4a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 17v-4a2 2 0 0 1 2-2zm1 7.5V21m14-2.5V21"/>',
   dining: '<path d="M5 3v6m3-6v6M3 3v5a3 3 0 0 0 6 0V3m-3 8v10m12 0V3c-3 2-4 6-4 11h4"/>',
   door: '<path d="M4 21h16M6 21V4h12v17M9 6l6-1v15l-6-2z"/>',

@@ -2,9 +2,9 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#141518" />
-    <title>聚龙湾 · 智能家居控制台</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#282a2f" />
+    <title>聚龙湾 · 智能家居沙盘</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
     <script type="importmap">
@@ -15,155 +15,124 @@
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <div class="workspace">
-      <aside class="sidebar" aria-label="家庭工作区">
-        <div class="brand">
-          <img src="/mark.svg" width="32" height="32" alt="" />
-          <div><strong>聚龙湾</strong><span>智能家居</span></div>
-        </div>
-        <nav class="primary-nav" aria-label="主导航">
-          <button class="nav-link current" data-page="overview" aria-current="page" aria-label="空间总览" title="空间总览">
-            <i data-icon="cube"></i><span>空间总览</span>
-          </button>
-          <button class="nav-link" data-page="devices" aria-label="设备清单" title="设备清单"><i data-icon="grid"></i><span>设备清单</span></button>
-        </nav>
-        <div class="room-nav">
-          <h2 id="room-nav-title">房间</h2>
-          <nav id="room-shortcuts" aria-labelledby="room-nav-title"></nav>
-        </div>
-        <button id="connection" class="connection" aria-label="查看家庭连接" title="查看家庭连接">
-          <span class="dot"></span><span id="mode-name">连接中</span><i data-icon="chevron"></i>
-        </button>
-      </aside>
-      <div class="page-scroll">
-        <main>
-          <div class="page-heading">
-            <div>
-              <h1 id="page-title">家庭总览</h1>
-              <p id="today"></p>
-            </div>
-            <div class="metrics" aria-label="家庭统计">
-              <div><span>空间</span><b>9</b></div>
-              <div><span id="metric-device-label">设备</span><b id="metric-devices">—</b></div>
-              <div><span>已开启</span><b id="metric-on">—</b></div>
+    <main id="workspace" aria-label="聚龙湾智能家居沙盘">
+      <h1 class="sr">聚龙湾家庭沙盘</h1>
+      <div id="canvas-mount"></div>
+      <div id="labels"></div>
+      <div class="hud">
+        <header class="hud-top">
+          <div class="directory">
+            <button id="directory-toggle" class="brand float-card" aria-label="房间导航" aria-expanded="false" aria-controls="directory-card" title="房间导航">
+              <img src="/mark.svg" width="32" height="32" alt="" />
+              <span class="identity"><strong>聚龙湾</strong><small>A1 镜像边户 <span>· 9.40 × 8.85 m</span></small></span>
+              <i data-icon="chevron"></i>
+            </button>
+            <div id="directory-card" class="float-card" hidden>
+              <nav id="room-shortcuts" aria-label="前往房间"></nav>
+              <div class="metrics" aria-label="家庭统计">
+                <span>空间 <b>9</b></span>
+                <span><span id="metric-device-label">设备</span> <b id="metric-devices">—</b></span>
+                <span>已开启 <b id="metric-on">—</b></span>
+              </div>
             </div>
           </div>
-          <div id="connection-error" role="status" hidden></div>
-          <div id="overview">
-            <div class="workbench">
-              <section class="stage" aria-labelledby="stage-title">
-                <div class="stage-head">
-                  <div class="stage-name">
-                    <span class="stage-symbol"><i data-icon="cube"></i></span>
-                    <div>
-                      <h2 id="stage-title">户型沙盘</h2>
-                      <p>A1 镜像边户 <span> / </span> 9.40 × 8.85 m</p>
-                    </div>
-                  </div>
-                  <div class="modes" role="group" aria-label="沙盘视图">
-                    <button data-view="iso" aria-pressed="true"><i data-icon="cube"></i>立体</button>
-                    <button data-view="top" aria-pressed="false"><i data-icon="plan"></i>俯视</button>
-                    <button data-view="plan" aria-pressed="false">实户图</button>
-                    <button data-view="source" aria-pressed="false"><i data-icon="drawing"></i>原图</button>
-                  </div>
-                </div>
-                <div class="stage-body">
-                  <div id="canvas-mount"></div>
-                  <div id="labels"></div>
-                  <div id="source-plan" hidden></div>
-                  <span id="model-status" role="status">正在加载沙盘…</span>
-                </div>
-                <div class="stage-foot">
-                  <div id="finish-selector" class="finishes" role="group" aria-label="三渲二材质">
-                    <button type="button" data-finish="clay" aria-pressed="true" title="白模三渲二" disabled><span class="swatch" aria-hidden="true"></span>白模</button>
-                    <button type="button" data-finish="studio" aria-pressed="false" title="精装三渲二" disabled><span class="swatch" aria-hidden="true"></span>精装</button>
-                  </div>
-                  <span class="gesture"><i data-icon="orbit"></i><span id="gesture-text">拖动旋转 · 滚轮缩放</span></span>
-                  <div class="view-tools" role="group" aria-label="沙盘工具">
-                    <button
-                      id="hotspots-button"
-                      title="当前房间设备点位"
-                      aria-label="当前房间设备点位"
-                      aria-pressed="false"
-                    >
-                      <i data-icon="pin"></i>
-                    </button>
-                    <button
-                      id="labels-button"
-                      title="显示全部房间标签"
-                      aria-label="显示全部房间标签"
-                      aria-pressed="false"
-                    >
-                      <i data-icon="tag"></i>
-                    </button>
-                    <button id="height-button" title="完整墙高" aria-label="完整墙高" aria-pressed="false">
-                      <i data-icon="layers"></i>
-                    </button>
-                    <span></span>
-                    <button id="zoom-out" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
-                    <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
-                    <button id="reset-view" title="复位视角" aria-label="复位视角">
-                      <i data-icon="frame"></i>
-                    </button>
-                  </div>
-                </div>
-              </section>
-              <aside class="room-panel" aria-labelledby="room-panel-title">
-                <div class="panel-top">
-                  <h2 id="room-panel-title"><i data-icon="sliders"></i>房间控制</h2>
-                  <button id="refresh" class="icon-btn" title="同步设备状态" aria-label="同步设备状态">
-                    <i data-icon="refresh"></i>
-                  </button>
-                </div>
-                <div class="room-select-wrap">
-                  <span id="room-symbol" class="room-symbol"></span>
-                  <div><strong id="room-name">客厅</strong><span id="room-meta">正在读取设备</span></div>
-                  <i data-icon="chevron"></i>
-                  <select id="room-select" aria-label="选择房间"></select>
-                </div>
-                <div id="room-devices" class="room-devices" aria-live="off"></div>
-                <div class="sync-line"><span class="small-dot"></span><span id="sync-text">正在同步</span></div>
-              </aside>
-            </div>
-            <section class="scenes" aria-labelledby="scene-title">
-              <h2 id="scene-title">快捷场景</h2>
-              <div id="scene-grid" class="scene-grid"></div>
-            </section>
+          <div class="modes segments float-card" role="group" aria-label="沙盘视图">
+            <button data-view="iso" aria-pressed="true"><i data-icon="cube"></i>立体</button>
+            <button data-view="top" aria-pressed="false"><i data-icon="plan"></i>俯视</button>
+            <button data-view="plan" aria-pressed="false">实户图</button>
+            <button data-view="source" aria-pressed="false">原图</button>
           </div>
-          <section id="inventory" aria-label="设备清单" hidden>
-            <div class="inventory-tools">
-              <label class="search"
-                ><i data-icon="search"></i
-                ><input id="filter-query" type="search" placeholder="查找设备" aria-label="查找设备"
-              /></label>
-              <select id="filter-room" aria-label="按房间筛选"></select>
+          <div class="connect-wrap">
+            <button id="connection" class="float-card" aria-label="查看家庭连接" aria-haspopup="dialog">
+              <span class="dot"></span><span id="mode-name">连接中</span><i data-icon="chevron"></i>
+            </button>
+            <div id="connection-error" role="status" hidden></div>
+          </div>
+        </header>
+
+        <div id="model-frame">
+          <div id="source-plan" hidden></div>
+          <span id="model-status" role="status">正在加载沙盘…</span>
+        </div>
+
+        <div id="panel-host" hidden>
+          <section id="room-panel" class="inspector float-card" aria-labelledby="room-panel-title" hidden>
+            <div class="panel-top">
+              <h2 id="room-panel-title" tabindex="-1"><i data-icon="sliders"></i>房间控制</h2>
+              <button id="refresh" class="icon-btn" title="同步设备状态" aria-label="同步设备状态"><i data-icon="refresh"></i></button>
+              <button data-close-panel class="icon-btn" title="收起房间控制" aria-label="收起房间控制"><i data-icon="x"></i></button>
+            </div>
+            <div class="room-select-wrap">
+              <span id="room-symbol" class="room-symbol"></span>
+              <div><strong id="room-name">客厅</strong><span id="room-meta">正在读取设备</span></div>
+              <i data-icon="chevron"></i>
+              <select id="room-select" aria-label="选择房间"></select>
+            </div>
+            <div id="room-devices" class="room-devices panel-scroll"></div>
+            <div class="sync-line"><span class="small-dot"></span><span id="sync-text">正在同步</span></div>
+          </section>
+
+          <section id="scenes" class="inspector float-card" aria-labelledby="scene-title" hidden>
+            <div class="panel-top">
+              <h2 id="scene-title" tabindex="-1"><i data-icon="play"></i>快捷场景</h2>
+              <button data-close-panel class="icon-btn" title="收起快捷场景" aria-label="收起快捷场景"><i data-icon="x"></i></button>
+            </div>
+            <div id="scene-grid" class="panel-scroll"></div>
+          </section>
+
+          <section id="inventory" class="inspector float-card" aria-labelledby="inventory-title" hidden>
+            <div class="panel-top">
+              <h2 id="inventory-title" tabindex="-1"><i data-icon="grid"></i>设备清单</h2>
               <span id="filter-count"></span>
+              <button data-close-panel class="icon-btn" title="收起设备清单" aria-label="收起设备清单"><i data-icon="x"></i></button>
             </div>
-            <div class="inventory-scroll">
+            <div class="inventory-tools">
+              <label class="search"><i data-icon="search"></i><input id="filter-query" type="search" placeholder="查找设备" aria-label="查找设备" /></label>
+              <select id="filter-room" aria-label="按房间筛选"></select>
+            </div>
+            <div class="inventory-scroll panel-scroll">
               <table>
-                <thead>
-                  <tr>
-                    <th>设备</th>
-                    <th>房间</th>
-                    <th>当前状态</th>
-                    <th><span class="sr">定位</span></th>
-                  </tr>
-                </thead>
+                <thead><tr><th>设备</th><th>房间</th><th>当前状态</th><th><span class="sr">定位</span></th></tr></thead>
                 <tbody id="inventory-rows"></tbody>
               </table>
+              <p id="empty-list" hidden>没有匹配的设备。</p>
             </div>
-            <p id="empty-list" hidden>没有匹配的设备。</p>
           </section>
-        </main>
+        </div>
+
+        <div class="hud-bottom">
+          <div id="finish-selector" class="segments finishes float-card" role="group" aria-label="三渲二材质">
+            <button type="button" data-finish="clay" aria-pressed="true" title="白模三渲二" disabled><span class="swatch" aria-hidden="true"></span>白模</button>
+            <button type="button" data-finish="studio" aria-pressed="false" title="精装三渲二" disabled><span class="swatch" aria-hidden="true"></span>精装</button>
+          </div>
+          <nav class="dock float-card" aria-label="家庭控制">
+            <button data-panel="room-panel" aria-controls="room-panel" aria-expanded="false"><i data-icon="sliders"></i>房间控制</button>
+            <button data-panel="scenes" aria-controls="scenes" aria-expanded="false"><i data-icon="play"></i>快捷场景</button>
+            <button data-panel="inventory" aria-controls="inventory" aria-expanded="false"><i data-icon="grid"></i>设备清单</button>
+          </nav>
+          <div class="tools-region">
+            <button id="tools-toggle" class="float-card icon-btn" aria-label="沙盘工具" title="沙盘工具" aria-expanded="false" aria-controls="view-tools"><i data-icon="orbit"></i></button>
+            <div id="view-tools" class="view-tools float-card" role="group" aria-label="沙盘工具">
+              <button id="zoom-out" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
+              <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
+              <button id="reset-view" title="复位视角" aria-label="复位视角"><i data-icon="frame"></i></button>
+              <span class="divider"></span>
+              <button id="height-button" title="完整墙高" aria-label="完整墙高" aria-pressed="false"><i data-icon="layers"></i></button>
+              <button id="hotspots-button" title="当前房间设备点位" aria-label="当前房间设备点位" aria-pressed="false"><i data-icon="pin"></i></button>
+              <button id="labels-button" title="显示全部房间标签" aria-label="显示全部房间标签" aria-pressed="false"><i data-icon="tag"></i></button>
+              <span class="divider"></span>
+              <button id="clean-enter" title="净览沙盘" aria-label="净览沙盘"><i data-icon="expand"></i></button>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
-    <small class="app-version" aria-label="版本 {{APP_VERSION}}">v{{APP_VERSION}}</small>
+      <button id="clean-exit" class="float-card" hidden><i data-icon="collapse"></i>退出净览</button>
+      <div class="view-note"><small class="app-version" aria-label="版本 {{APP_VERSION}}">v{{APP_VERSION}}</small><span id="gesture-text"></span></div>
+    </main>
     <dialog id="details" aria-labelledby="dialog-title" closedby="any">
       <div class="dialog-head">
         <h2 id="dialog-title"></h2>
-        <form method="dialog">
-          <button class="icon-btn" aria-label="关闭" autofocus><i data-icon="x"></i></button>
-        </form>
+        <form method="dialog"><button class="icon-btn" aria-label="关闭" autofocus><i data-icon="x"></i></button></form>
       </div>
       <div id="dialog-body"></div>
       <div id="dialog-actions"></div>

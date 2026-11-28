@@ -18,7 +18,10 @@ let data = null,
   labels = false,
   full = false,
   pins = false;
-let activePage = 'overview',
+const narrowLayout = matchMedia('(max-width: 900px) and (orientation: portrait), (max-width: 620px)');
+const panelButtons = [...document.querySelectorAll('[data-panel]')];
+let activePanel = null,
+  clean = false,
   busy = false,
   epoch = 0,
   networkFailed = false,
@@ -37,12 +40,6 @@ if (finish !== 'studio' && finish !== 'clay') {
 }
 
 hydrateIcons();
-$('today').textContent = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-  weekday: 'long',
-}).format(new Date());
 for (const room of rooms) {
   $('room-select').add(new Option(room.name, room.id));
   const shortcut = document.createElement('button');
@@ -55,7 +52,7 @@ for (const room of rooms) {
 }
 $('filter-room').add(new Option('全部房间', ''));
 for (const r of rooms) $('filter-room').add(new Option(r.name, r.id));
-const sheets = drawings($('source-plan'), selectRoom);
+const sheets = drawings($('source-plan'), openRoom);
 
 function notice(text) {
   clearTimeout(timer);
@@ -95,6 +92,7 @@ function statusDetail(d) {
 }
 function selectRoom(id) {
   if (!getRoom(id)) return;
+  if (id !== activeRoom) $('room-devices').scrollTop = 0;
   activeRoom = id;
   $('room-select').value = id;
   for (const button of $('room-shortcuts').children) {
@@ -103,6 +101,10 @@ function selectRoom(id) {
   sheets.select(id);
   viewer?.select(id);
   renderRoom();
+}
+function openRoom(id) {
+  selectRoom(id);
+  if (!clean) setPanel('room-panel');
 }
 function showFinish() {
   for (const button of $('finish-selector').children) {
@@ -121,8 +123,8 @@ function setView(mode) {
   $('canvas-mount').hidden = flat;
   $('labels').hidden = flat;
   $('finish-selector').hidden = flat;
-  $('source-plan').closest('.stage').classList.toggle('flat', flat);
-  for (const el of document.querySelectorAll('.view-tools button')) el.disabled = flat || !viewer;
+  $('workspace').classList.toggle('flat', flat);
+  for (const el of document.querySelectorAll('.view-tools button:not(#clean-enter)')) el.disabled = flat || !viewer;
   $('gesture-text').textContent = {
     iso: '拖动旋转 · 滚轮缩放', top: '图面上方朝上 · 滚轮缩放',
     plan: '点选实户图切换房间', source: '参考原图 · 与实户左右相反',
@@ -139,7 +141,7 @@ function fallback() {
 }
 async function initViewer() {
   try {
-    viewer = await createViewer($('canvas-mount'), $('labels'), selectRoom, focusDevice, fallback);
+    viewer = await createViewer($('canvas-mount'), $('labels'), $('model-frame'), openRoom, focusDevice, fallback);
     $('model-status').hidden = true;
     showFinish();
     viewer.select(activeRoom);
@@ -151,25 +153,45 @@ async function initViewer() {
   }
 }
 function focusDevice(id) {
+  const device = data?.devices.find((item) => item.id === id);
+  if (!device) return;
+  openRoom(device.room);
   const card = $('room-devices').querySelector('[data-slot="' + id + '"]');
   if (!card) return;
   card.tabIndex = -1;
   card.focus({ preventScroll: true });
-  card.scrollIntoView({ block: 'nearest' });
+  card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
-function switchPage(name) {
-  activePage = name;
-  const overview = name === 'overview';
-  $('overview').hidden = !overview;
-  $('inventory').hidden = overview;
-  $('page-title').textContent = overview ? '家庭总览' : '设备清单';
-  for (const el of document.querySelectorAll('[data-page]')) {
-    const on = el.dataset.page === name;
-    el.classList.toggle('current', on);
-    if (on) el.setAttribute('aria-current', 'page');
-    else el.removeAttribute('aria-current');
+function setPanel(id, focus = false) {
+  const previous = activePanel;
+  activePanel = id;
+  if (id) $('workspace').dataset.panel = id;
+  else delete $('workspace').dataset.panel;
+  $('panel-host').hidden = !id;
+  for (const button of panelButtons) {
+    const open = button.dataset.panel === id;
+    $(button.dataset.panel).hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
   }
-  if (!overview) renderInventory();
+  if (id === 'inventory') renderInventory();
+  if (focus && id) $(id).querySelector('h2').focus({ preventScroll: true });
+  else if (focus && previous) panelButtons.find((b) => b.dataset.panel === previous)?.focus({ preventScroll: true });
+}
+function setDirectory(open) {
+  $('directory-toggle').setAttribute('aria-expanded', String(open));
+  $('directory-card').hidden = !open;
+}
+function setTools(open) {
+  $('tools-toggle').setAttribute('aria-expanded', String(open));
+}
+function setClean(on) {
+  clean = on;
+  setDirectory(false);
+  setTools(false);
+  $('workspace').classList.toggle('clean', on);
+  $('clean-exit').hidden = !on;
+  const target = on ? 'clean-exit' : $('tools-toggle').getClientRects().length ? 'tools-toggle' : 'clean-enter';
+  $(target).focus({ preventScroll: true });
 }
 
 function commandButton(d, action, label, content, extra = '') {
@@ -383,12 +405,12 @@ function renderInventory() {
         '</td><td>' +
         esc(statusDetail(d)) +
         '</td><td><button class="locate" data-locate="' +
-        d.room +
+        d.id +
         '" aria-label="定位' +
         esc(d.name) +
         '">' +
         icon('pin') +
-        '定位</button></td></tr>',
+        '</button></td></tr>',
     )
     .join('');
 }
@@ -517,7 +539,7 @@ async function sync(force = false) {
       $('metric-on').parentElement.title = '已开启的灯光、空调和插座';
       renderRoom();
       viewer?.update(data.devices);
-      if (activePage === 'devices') renderInventory();
+      if (activePanel === 'inventory') renderInventory();
       if (sceneId && $('details').open && !busy) renderSceneDialog();
     }
   } catch {
@@ -580,9 +602,15 @@ $('room-devices').addEventListener('change', (e) => {
   dispatch('command', { id: el.dataset.device, action: 'level', value: Number(el.value) });
 });
 document.addEventListener('click', (e) => {
+  if (!e.target.closest('.directory') && !$('directory-card').hidden) setDirectory(false);
+  if (!e.target.closest('.tools-region') && $('tools-toggle').getAttribute('aria-expanded') === 'true') setTools(false);
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
-  if (b.dataset.page) switchPage(b.dataset.page);
+  if (b.dataset.panel) setPanel(b.dataset.panel === activePanel ? null : b.dataset.panel, true);
+  else if (b.hasAttribute('data-close-panel')) setPanel(null, true);
+  else if (b.id === 'directory-toggle') setDirectory($('directory-card').hidden);
+  else if (b.id === 'tools-toggle') setTools(b.getAttribute('aria-expanded') !== 'true');
+  else if (b.id === 'clean-enter' || b.id === 'clean-exit') setClean(!clean);
   else if (b.dataset.view) setView(b.dataset.view);
   else if (b.dataset.finish) {
     finish = b.dataset.finish;
@@ -592,13 +620,11 @@ document.addEventListener('click', (e) => {
     history.replaceState(history.state, '', url);
     try { localStorage.setItem(finishKey, finish); } catch { /* The URL still records the chosen view. */ }
   } else if (b.dataset.roomShortcut) {
-    switchPage('overview');
-    selectRoom(b.dataset.roomShortcut);
+    setDirectory(false);
+    openRoom(b.dataset.roomShortcut);
+    $('room-panel-title').focus({ preventScroll: true });
   } else if (b.dataset.locate) {
-    switchPage('overview');
-    selectRoom(b.dataset.locate);
-    $('room-select').focus({ preventScroll: true });
-    $('room-panel-title').scrollIntoView({ block: 'nearest' });
+    focusDevice(b.dataset.locate);
   } else if (b.dataset.device)
     dispatch('command', {
       id: b.dataset.device,
@@ -638,6 +664,21 @@ document.addEventListener('click', (e) => {
     viewer?.setLabels(labels);
   }
 });
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || $('details').open) return;
+  if (clean) setClean(false);
+  else if (!$('directory-card').hidden) {
+    setDirectory(false);
+    $('directory-toggle').focus();
+  } else if ($('tools-toggle').getAttribute('aria-expanded') === 'true') {
+    setTools(false);
+    $('tools-toggle').focus();
+  } else if (activePanel) setPanel(null, true);
+});
+narrowLayout.addEventListener('change', () => {
+  setTools(false);
+  setDirectory(false);
+});
 $('details').addEventListener('close', () => {
   sceneId = '';
 });
@@ -645,6 +686,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) sync();
 });
 selectRoom(activeRoom);
+setPanel(narrowLayout.matches ? null : 'room-panel');
 showFinish();
 setView('iso');
 sync(true);
