@@ -1,7 +1,4 @@
 #ren-enter {
-  position: absolute;
-  top: 0;
-  right: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -12,7 +9,6 @@
 }
 #ren-enter:hover { background: var(--hover); }
 #ren-enter svg { width: 14px; height: 14px; }
-#workspace.clean #ren-enter { display: none; }
 #workspace[data-renovating] :is(.hud, .rain-air, #source-plan, #labels, #gesture-text) { visibility: hidden; opacity: 0; }
 #workspace[data-renovating] .view-note { z-index: 4; color: var(--muted); }
 #workspace[data-renview="plan"] #canvas-mount { visibility: hidden; }
@@ -219,9 +215,6 @@
   .ren-tag small { font-size: 7px; }
   .ren-3d-dimensions text { font-size: 10px; }
   #renovation:has(#ren-panel[data-folded]) { grid-template-rows: auto minmax(0,1fr) auto; }
-}
-@media (max-width: 425px) {
-  #ren-enter { top: 39px; }
 }
 @media (max-height: 490px) and (min-width: 500px) {
   #renovation { grid-template: 'header header' auto 'stage panel' minmax(0,1fr) / minmax(0,1fr) 285px; }

@@ -21,6 +21,28 @@ def desktop(browser, origin):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(origin + "/?time=night&style=studio")
     expect(page.locator("#night-toggle")).to_be_enabled(timeout=30000)
+    theme = page.get_by_role("combobox", name="界面主题")
+    expect(theme).to_have_value("classic")
+    def cards():
+        return page.locator(".monitor-card, #room-panel").evaluate_all(
+            """elements=>elements.map(e=>{
+              const s=getComputedStyle(e);
+              return [s.backgroundColor,s.borderColor,s.borderRadius].join('|');
+            })""")
+    classic = cards()
+    assert len(classic) == 4 and len(set(classic)) == 1, classic
+    expect(page.locator("#monitor-source")).to_have_text("演示数据")
+    classic_ring = page.locator("#clients-ring").evaluate("e=>getComputedStyle(e).backgroundImage")
+    theme.select_option("cyber")
+    expect(page.locator("body")).to_have_attribute("data-theme", "cyber")
+    cyber = cards()
+    assert len(set(cyber)) == 1 and cyber != classic, cyber
+    assert page.locator("#clients-ring").evaluate("e=>getComputedStyle(e).backgroundImage") != classic_ring
+    expect(page.locator("#night-toggle")).to_have_attribute("aria-pressed", "true")
+    page.goto(origin + "/?time=night&style=studio")
+    expect(theme).to_have_value("cyber")
+    theme.select_option("classic")
+    assert cards() == classic
     expect(page.locator("#monitor-source")).to_have_text("演示数据")
     expect(page.locator("#nas-meters meter")).to_have_count(2)
     assert page.locator("#clients-ring").evaluate("e=>getComputedStyle(e).backgroundImage.includes('conic-gradient')")
@@ -85,7 +107,7 @@ def desktop(browser, origin):
     expect(page.locator("#monitor-toggle")).to_be_visible()
     page.locator("#monitor-toggle").click()
     expect(page.locator("#log-scroll")).to_be_visible()
-    expect(page.locator(".app-version")).to_contain_text("0.1.1")
+    expect(page.locator(".app-version")).to_contain_text("0.2.0")
     page.set_viewport_size({"width": 1160, "height": 650})
     page.locator("#monitor-close").click()
     page.locator("#monitor-toggle").click()
@@ -106,6 +128,12 @@ def phone(browser, origin, width, height):
     page.goto(origin)
     chip = page.get_by_role("button", name="打开运行监测")
     expect(chip).to_be_visible()
+    theme = page.get_by_role("combobox", name="界面主题")
+    controls = page.locator(".appearance-actions").bounding_box()
+    monitor = chip.bounding_box()
+    assert controls["x"] >= monitor["x"] + monitor["width"]
+    theme.select_option("cyber")
+    expect(page.locator("body")).to_have_attribute("data-theme", "cyber")
     expect(page.locator("#monitoring")).to_be_hidden()
     chip.tap()
     expect(page.locator("#monitor-source")).to_have_text("演示数据")

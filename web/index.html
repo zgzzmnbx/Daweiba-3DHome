@@ -60,7 +60,13 @@
         </header>
 
         <div id="model-frame">
-          <button id="ren-enter" class="float-card" aria-label="进入装修模式" aria-controls="renovation"><i data-icon="ruler"></i>装修模式</button>
+          <div class="appearance-actions">
+            <select id="theme-select" class="float-card" aria-label="界面主题" title="切换界面主题">
+              <option value="classic">经典主题</option>
+              <option value="cyber">赛博主题</option>
+            </select>
+            <button id="ren-enter" class="float-card" aria-label="进入装修模式" aria-controls="renovation"><i data-icon="ruler"></i>装修模式</button>
+          </div>
           <div id="source-plan" hidden></div>
           <span id="model-status" role="status">正在加载沙盘…</span>
           <button id="outdoor-toggle" class="float-card" popovertarget="outdoor-card" aria-controls="outdoor-card" aria-expanded="false" aria-label="天气与节日" title="查看滨海新区天气与节日">
@@ -79,7 +85,7 @@
         <aside id="monitoring" aria-label="家庭运行监测" hidden>
           <button id="monitor-close" class="icon-btn" title="收起运行监测" aria-label="收起运行监测"><i data-icon="x"></i></button>
           <div class="meter-rail">
-            <section class="monitor-card network-card" aria-labelledby="net-heading">
+            <section class="monitor-card network-card float-card" aria-labelledby="net-heading">
               <header class="monitor-head"><h2 id="net-heading"><i data-icon="signal"></i>家庭网络</h2><small id="monitor-source">同步中</small></header>
               <div class="wan-strip"><span id="wan-state">WAN · 待采样</span><time id="monitor-stamp" title="控制台读取时间（北京时间）"></time></div>
               <div class="traffic-readings">
@@ -97,7 +103,7 @@
               </figure>
               <div class="response-row"><span title="此浏览器取得家庭快照的往返时间">面板往返</span><svg viewBox="0 0 80 20" preserveAspectRatio="none" role="img" aria-label="此浏览器实测面板响应"><path id="response-line" class="trace trace-rtt"></path></svg><b id="panel-rtt">—</b></div>
             </section>
-            <section class="monitor-card resource-card" aria-labelledby="clients-heading">
+            <section class="monitor-card resource-card float-card" aria-labelledby="clients-heading">
               <header class="monitor-head"><h2 id="clients-heading"><i data-icon="network"></i>接入终端</h2><small>LAN</small></header>
               <div class="clients-split">
                 <div id="clients-ring" class="clients-ring" role="img" aria-label="终端数量待采样"><div><b id="clients-total">—</b><small>在线</small></div></div>
@@ -107,7 +113,7 @@
               <div class="fleet-head"><span>米家在线</span><b id="fleet-count">—</b></div><div id="fleet-strip" aria-hidden="true"></div>
             </section>
           </div>
-          <section id="event-card" class="monitor-card event-card" aria-labelledby="events-heading">
+          <section id="event-card" class="monitor-card event-card float-card" aria-labelledby="events-heading">
             <header class="monitor-head"><h2 id="events-heading"><i data-icon="terminal"></i>运行日志</h2>
               <div class="log-controls"><select id="log-filter" aria-label="筛选运行日志"><option value="all">全部</option><option value="warn">告警</option><option value="CTRL">设备动作</option></select>
                 <button id="log-follow" type="button">暂停滚动</button></div>

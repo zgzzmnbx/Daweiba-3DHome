@@ -3,7 +3,7 @@ const value = n => Number.isFinite(n) ? String(n) : '—';
 const rate = n => Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 1 }) : '—';
 const clock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const timeOf = sec => clock.format(sec * 1000);
-const palette = ['#58e4d1', '#aa96ff', '#627681'];
+const palette = ['var(--signal)', 'var(--wire)', 'var(--meter-other)'];
 const wide = matchMedia('(min-width: 1160px) and (min-height: 650px)');
 
 function topScale(numbers) {

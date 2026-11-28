@@ -38,6 +38,7 @@ let activePanel = null,
 let pollRunning = false;
 const finishKey = 'julong.sandbox.finish';
 const timeKey = 'julong.sandbox.time';
+const themeKey = 'julong.sandbox.theme';
 function readChoice(param, key, choices) {
   const explicit = new URLSearchParams(location.search).get(param);
   if (choices.includes(explicit)) return explicit;
@@ -49,6 +50,13 @@ function readChoice(param, key, choices) {
 }
 let finish = readChoice('style', finishKey, ['clay', 'studio']);
 let time = readChoice('time', timeKey, ['day', 'night']);
+const themeSelect = $('theme-select');
+themeSelect.value = readChoice('theme', themeKey, ['classic', 'cyber']);
+document.body.dataset.theme = themeSelect.value;
+themeSelect.addEventListener('change', () => {
+  document.body.dataset.theme = themeSelect.value;
+  rememberAppearance(themeKey, themeSelect.value);
+});
 
 const turnKey = 'julong.sandbox.autoTurn';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -78,6 +86,7 @@ function rememberAppearance(key, value) {
   const url = new URL(location.href);
   url.searchParams.set('style', finish);
   url.searchParams.set('time', time);
+  if (key === themeKey) url.searchParams.set('theme', value);
   history.replaceState(history.state, '', url);
   try { localStorage.setItem(key, value); } catch { /* The link still records both choices. */ }
 }

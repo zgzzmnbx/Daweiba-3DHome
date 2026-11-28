@@ -23,7 +23,7 @@ from outdoor import Outdoor
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PROJECT_ID = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
