@@ -11,7 +11,8 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.setClearColor(0xf5f6f8, 0);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFShadowMap;
+  // Filter shadow depth moments before shading so close-up fabric stays smooth.
+  renderer.shadowMap.type = T.VSMShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -36,8 +37,10 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   sun.target.position.set(4.7, 0, 4.4);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 0.2, far: 34 });
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.radius = 1.5;
+  const shadowSize = window.matchMedia('(max-width: 600px)').matches ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  sun.shadow.radius = 3;
+  sun.shadow.blurSamples = 6;
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.012;
   const fill = new T.DirectionalLight(0xbdcfdc, 0.31);
@@ -51,19 +54,19 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   const apartment = buildApartment(textures);
   await loaded;
   scene.add(apartment.root);
-  const ink = createInkPass(renderer, scene, camera, apartment.root, sun.position.clone().sub(sun.target.position).normalize());
+  const ink = createInkPass(renderer, scene, camera, apartment.root);
   const ground = new T.Mesh(
     new T.PlaneGeometry(160, 160),
-    new T.ShadowMaterial({ color: 0x576666, opacity: 0.16, depthWrite: false }),
+    new T.ShadowMaterial({ color: 0x111319, opacity: 0.35, depthWrite: false }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.322;
   ground.receiveShadow = true;
   scene.add(ground);
   const material = new T.MeshBasicMaterial({
-    color: 0x839fe4,
+    color: 0x9f98dc,
     transparent: true,
-    opacity: 0.085,
+    opacity: 0.045,
     depthWrite: false,
   });
   let selectedSurface,
@@ -90,7 +93,8 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
     labels.set(room.id, label);
   }
   const projected = new T.Vector3(),
-    center = new T.Vector3(4.67, 0.15, 4.35);
+    center = new T.Vector3(4.67, -0.30, 4.35);
+  const fullCenterY = 0.78;
   function paint() {
     request = 0;
     if (!shown || document.hidden || width < 2 || height < 2) return;
@@ -141,7 +145,7 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   }
   function reset() {
     control.target.copy(center);
-    if (fullWalls && mode === 'iso') control.target.y = 1.12;
+    if (fullWalls && mode === 'iso') control.target.y = fullCenterY;
     camera.up.set(0, 1, 0);
     camera.position
       .copy(control.target)
@@ -167,11 +171,12 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
     }
     const points = rooms.find((r) => r.id === id)?.polygon || footprint;
     selectedSurface = horizontalSurface(points, 0.031, material);
+    selectedSurface.receiveShadow = false;
     selectedSurface.renderOrder = 1;
     const xyz = points.map(([x, z]) => new T.Vector3(x, 0.044, z));
     outline = new T.LineLoop(
       new T.BufferGeometry().setFromPoints(xyz),
-      new T.LineBasicMaterial({ color: 0x819bd2, transparent: true, opacity: 0.7 }),
+      new T.LineBasicMaterial({ color: 0x958bbd, transparent: true, opacity: 0.46 }),
     );
     scene.add(selectedSurface, outline);
     redraw();
@@ -233,6 +238,18 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   return {
     select,
     reset,
+    setFinish(style) {
+      apartment.setFinish(style);
+      ink.setFinish(style);
+      const clay = style === 'clay';
+      sky.color.setHex(clay ? 0xf3f5fa : 0xf3f3f8);
+      sky.groundColor.setHex(clay ? 0xb9bcc2 : 0xc0b8af);
+      sky.intensity = clay ? 1.48 : 1.33;
+      sun.color.setHex(clay ? 0xfffcf7 : 0xffedda);
+      sun.intensity = clay ? 1.74 : 1.92;
+      fill.color.setHex(clay ? 0xdae1ed : 0xc7d9ed);
+      redraw();
+    },
     setLabels(v) {
       showAll = v;
       redraw();
@@ -254,7 +271,7 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
       apartment.setFull(v);
       renderer.shadowMap.needsUpdate = true;
       if (mode === 'iso') {
-        const targetY = v ? 1.12 : center.y;
+        const targetY = v ? fullCenterY : center.y;
         camera.position.y += targetY - control.target.y;
         control.target.y = targetY;
         control.update();

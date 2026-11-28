@@ -183,13 +183,18 @@ def https_origin(value):
     return "https://" + host
 
 
+class PanelServer(ThreadingHTTPServer):
+    # One page can request the viewer, its modules and both floor maps together.
+    request_queue_size = max(32, ThreadingHTTPServer.request_queue_size)
+
+
 def make_server(port, adapter, public_origin=None):
     if public_origin is not None:
         if adapter.mode != "demo":
             raise ValueError("公网入口仅支持演示家庭")
         public_origin = https_origin(public_origin)
     handler = partial(Handler, home=Household(adapter), public_origin=public_origin)
-    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+    return PanelServer(("127.0.0.1", port), handler)
 
 
 def main():

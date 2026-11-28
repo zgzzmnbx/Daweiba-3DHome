@@ -2,7 +2,7 @@ import * as T from 'three';
 
 // Use view-space normals and depth for strokes. The lighting texture, wood
 // grain, room selection and moving light pools must never become outlines.
-export function createInkPass(renderer, scene, camera, apartment, toSun) {
+export function createInkPass(renderer, scene, camera, apartment) {
   const solidLayer = 1;
   apartment.traverse((object) => {
     if (object.isMesh && !object.material.transparent) object.layers.enable(solidLayer);
@@ -17,11 +17,9 @@ export function createInkPass(renderer, scene, camera, apartment, toSun) {
     normalsMap: { value: target.texture },
     depthMap: { value: target.depthTexture },
     stepUV: { value: new T.Vector2() },
-    clipToWorld: { value: new T.Matrix4() },
-    viewToWorld: { value: camera.matrixWorld },
     depthRange: { value: camera.far - camera.near },
-    sun: { value: toSun },
-    ink: { value: new T.Color(0x30444b) },
+    ink: { value: new T.Color() },
+    opacity: { value: 1 },
   };
   const material = new T.ShaderMaterial({
     uniforms, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
@@ -34,9 +32,8 @@ export function createInkPass(renderer, scene, camera, apartment, toSun) {
     fragmentShader: `
       uniform sampler2D normalsMap, depthMap;
       uniform vec2 stepUV;
-      uniform mat4 clipToWorld, viewToWorld;
-      uniform float depthRange;
-      uniform vec3 sun, ink;
+      uniform float depthRange, opacity;
+      uniform vec3 ink;
       varying vec2 uvScreen;
       void main() {
         vec2 dx = vec2(stepUV.x, 0.), dy = vec2(0., stepUV.y);
@@ -53,17 +50,8 @@ export function createInkPass(renderer, scene, camera, apartment, toSun) {
                          max(length(b.rgb-c.rgb), length(t.rgb-c.rgb)));
         float fold = smoothstep(.15, .56, diff);
         float rim = 1.-min(min(l.a, r.a), min(b.a, t.a));
-        float stroke = max(.82*rim, max(.57*lip, .39*fold));
-
-        vec3 normal = mat3(viewToWorld) * normalize(c.rgb * 2.-1.);
-        vec3 world = (clipToWorld * vec4(uvScreen*2.-1., z*2.-1., 1.)).xyz;
-        float phase = dot(world, vec3(6., 8., 5.3));
-        float width = max(fwidth(phase), .001);
-        float graphite = 1.-smoothstep(.045, .045+width, abs(fract(phase)-.5));
-        float shadedSide = (1.-smoothstep(-.24, .37, dot(normal, sun))) *
-                           (1.-smoothstep(.50, .83, normal.y));
-        float hatch = .23 * graphite * shadedSide * (1.-smoothstep(.24, .53, width));
-        gl_FragColor = vec4(ink, c.a * max(stroke, hatch));
+        float stroke = max(.76*rim, max(.52*lip, .33*fold));
+        gl_FragColor = vec4(ink, c.a * stroke * opacity);
         #include <colorspace_fragment>
       }`,
   });
@@ -75,10 +63,14 @@ export function createInkPass(renderer, scene, camera, apartment, toSun) {
   screen.add(quad);
   const pixels = new T.Vector2();
   return {
+    setFinish(style) {
+      uniforms.ink.value.setHex(style === 'clay' ? 0x646774 : 0x383b44);
+      uniforms.opacity.value = style === 'clay' ? 0.75 : 0.90;
+    },
     resize(width, height) {
       renderer.getDrawingBufferSize(pixels);
       target.setSize(pixels.x, pixels.y);
-      uniforms.stepUV.value.set(0.88 / width, 0.88 / height);
+      uniforms.stepUV.value.set(0.78 / width, 0.78 / height);
     },
     draw() {
       const mask = camera.layers.mask;
@@ -89,7 +81,6 @@ export function createInkPass(renderer, scene, camera, apartment, toSun) {
       scene.overrideMaterial = null;
       camera.layers.mask = mask;
       renderer.setRenderTarget(null);
-      uniforms.clipToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
       renderer.autoClear = false;
       renderer.render(screen, screenCamera);
       renderer.autoClear = true;

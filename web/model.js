@@ -12,79 +12,49 @@ const geometries = {
   drum: new T.CylinderGeometry(0.5, 0.5, 1, 32),
   pot: new T.CylinderGeometry(0.5, 0.36, 1, 20),
 };
-const palette = {
-  chalk: 0xf7eedc,
-  porcelain: 0xf2f1e7,
-  cut: 0x71827e,
-  linen: 0x82a59b,
-  denim: 0x91a6ba,
-  pillow: 0xf4e6d4,
-  edge: 0xa0aaa3,
-  ash: 0xa57e61,
-  stone: 0xd3d6cc,
-  body: 0xe1c29b,
-  metal: 0x61777b,
-  glass: 0xa1cccd,
-  display: 0x354b55,
-  leaf: 0x669477,
-  shoot: 0xa4b672,
-  jade: 0x437a70,
-  paper: 0xf9f3e2,
-  book: 0xc67c58,
-  rug: 0xf5ece1,
-  inner: 0x7d9798,
+const finishes = {
+  chalk:     { clay: 0xf8f7f4, studio: 0xf5eddf },
+  porcelain: { clay: 0xfafaf9, studio: 0xf7f6f1 },
+  cut:       { clay: 0xc5c6c5, studio: 0x939487 },
+  linen:     { clay: 0xe5e5e4, studio: 0x587080 },
+  denim:     { clay: 0xd9dadb, studio: 0x93a79a },
+  pillow:    { clay: 0xf2f0ee, studio: 0xeee2d2 },
+  edge:      { clay: 0xcacbca, studio: 0xaaaca3 },
+  ash:       { clay: 0xd1d1d0, studio: 0x865f49 },
+  stone:     { clay: 0xe7e7e5, studio: 0xe1dcd0 },
+  body:      { clay: 0xe6e5e2, studio: 0xc89b73 },
+  metal:     { clay: 0xa5a8ab, studio: 0x676765 },
+  glass:     { clay: 0xd7dce0, studio: 0xb5cbca },
+  display:   { clay: 0xa5a8ab, studio: 0x303b48 },
+  leaf:      { clay: 0xd5d6d4, studio: 0x648573 },
+  shoot:     { clay: 0xe4e4e0, studio: 0x98aa83 },
+  jade:      { clay: 0xbfc2bf, studio: 0x45675b },
+  paper:     { clay: 0xf6f6f4, studio: 0xfcf2e4 },
+  book:      { clay: 0xd8d7d5, studio: 0xbd7451 },
+  rug:       { clay: 0xdeddd9, studio: 0xc1b29d },
+  rugField:  { clay: 0xeae9e6, studio: 0xe0d4c2 },
+  inner:     { clay: 0xb8babc, studio: 0x525c60 },
+  plinth:    { clay: 0xb6b8ba, studio: 0x858782 },
+  floorLip:  { clay: 0xe2e1df, studio: 0xd9c8b2 },
 };
 
-// The ramp stores linear irradiance. Nearest filtering keeps the painted
-// bands distinct even on rounded upholstery and foliage.
-const lightBands = new T.DataTexture(new Uint8Array([12, 12, 36, 82, 150, 217, 248, 255]), 8, 1, T.RedFormat);
+// Flat pools of light describe curved upholstery; the surface itself stays smooth.
+const lightBands = new T.DataTexture(new Uint8Array([18, 18, 42, 72, 125, 181, 225, 251]), 8, 1, T.RedFormat);
 lightBands.magFilter = lightBands.minFilter = T.NearestFilter;
 lightBands.needsUpdate = true;
 const paint = (color, map = null) => new T.MeshToonMaterial({ color, map, gradientMap: lightBands });
-const materials = Object.fromEntries(
-  Object.entries(palette).map(([key, color]) => [key, paint(color)]),
-);
-// These printed marks use apartment-space metres. Instancing, camera zoom
-// and a change from plan to axonometric view preserve their scale on the part.
-function printFinish(key, mark) {
-  const material = materials[key];
-  material.customProgramCacheKey = () => key;
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = 'varying vec3 paperPos;\n' + shader.vertexShader.replace(
-      '#include <project_vertex>',
-      `#include <project_vertex>
-       vec4 inkPoint = vec4(transformed, 1.);
-       #ifdef USE_INSTANCING
-         inkPoint = instanceMatrix * inkPoint;
-       #endif
-       paperPos = (modelMatrix * inkPoint).xyz;`,
-    );
-    shader.fragmentShader = 'varying vec3 paperPos;\n' +
-      shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + mark);
-  };
+function makeMaterials() {
+  const materials = Object.fromEntries(Object.entries(finishes).map(([name, tones]) => [name, paint(tones.clay)]));
+  const { chalk, cut } = materials;
+  materials.cutWall = [chalk, chalk, cut, chalk, chalk, chalk];
+  return materials;
 }
-printFinish('cut', `
-  float cutPhase = (paperPos.x + paperPos.z) * 8.;
-  float fw = max(fwidth(cutPhase), .001);
-  float hatch = (1.-smoothstep(.06, .06+fw, abs(fract(cutPhase)-.5))) * (1.-smoothstep(.3,.65,fw));
-  diffuseColor.rgb *= 1.-.30*hatch;
-`);
-printFinish('glass', `
-  float panePhase = dot(paperPos, vec3(1.9,-1.37,1.9));
-  float f = fract(panePhase), fw = min(.08, max(fwidth(panePhase), .002));
-  float reflection = smoothstep(.21-fw,.21+fw,f) - smoothstep(.35-fw,.35+fw,f)
-                   + smoothstep(.42-fw,.42+fw,f) - smoothstep(.45-fw,.45+fw,f);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.89,.96,.95), reflection*.47);
-`);
-// BoxGeometry's third material is its upward face. The section fill stops
-// exactly at wall openings and disappears when the full elevation is shown.
-materials.cutWall = [materials.chalk, materials.chalk, materials.cut, materials.chalk, materials.chalk, materials.chalk];
 const radians = T.MathUtils.degToRad;
 const axisY = new T.Vector3(0, 1, 0);
 
 // Store repeated components as instances, including their parent transforms.
 class Parts {
-  constructor(finishes = materials) {
+  constructor(finishes) {
     this.finishes = finishes;
     this.batches = new Map();
     this.frame = new T.Matrix4();
@@ -142,7 +112,7 @@ export function horizontalSurface(points, y, material) {
   return mesh;
 }
 
-function slab(points, bottom, depth, color, bevel) {
+function slab(points, bottom, depth, material, bevel) {
   const shape = new T.Shape(points.map(([x, z]) => new T.Vector2(x, -z)));
   const geometry = new T.ExtrudeGeometry(shape, {
     depth,
@@ -154,7 +124,7 @@ function slab(points, bottom, depth, color, bevel) {
     curveSegments: 1,
   });
   geometry.rotateX(-Math.PI / 2);
-  const mesh = new T.Mesh(geometry, paint(color));
+  const mesh = new T.Mesh(geometry, material);
   mesh.position.y = bottom;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -171,16 +141,16 @@ function spans(wall, solid, opening) {
   if (start < wall.b) solid(start, wall.b);
 }
 
-function bakedTexture(loader, name, flipY) {
+function bakedFloor(loader, name) {
   const tex = loader.load(new URL('./assets/' + name, import.meta.url).href);
-  tex.flipY = flipY;
+  tex.flipY = false;
   tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
 
-export function makeWalls(full) {
-  const parts = new Parts();
+export function makeWalls(full, materials = makeMaterials()) {
+  const parts = new Parts(materials);
   for (const w of walls) {
     const height = full ? 2.7 : w.outer ? 0.78 : 0.92;
     const beam = (a, b, base, h, thick, finish = 'chalk') => {
@@ -260,6 +230,7 @@ function furnish(parts, kind, w, d, room) {
   switch (kind) {
     case 'rug':
       box('rug', 0, 0.014, 0, w, 0.022, d);
+      box('rugField', 0, 0.025, 0, w - 0.055, 0.006, d - 0.055);
       break;
     case 'sofa':
     case 'lounge': {
@@ -481,8 +452,8 @@ function ledges(parts) {
     parts.part('eased', 'glass', 3.03 + i * 0.13, 0.34, 2.12, 0.2, 0.65, 0.031, 0, i % 2 ? 40 : -40);
 }
 
-function curtain(x, z, width) {
-  const parts = new Parts();
+function curtain(x, z, width, materials) {
+  const parts = new Parts(materials);
   for (let i = 0; i < 12; i++)
     parts.part(
       'cushion',
@@ -516,9 +487,9 @@ function glowTexture() {
   canvas.width = canvas.height = 128;
   const ctx = canvas.getContext('2d'),
     g = ctx.createRadialGradient(64, 64, 0, 64, 64, 63);
-  g.addColorStop(0, 'rgba(255,222,146,.94)');
-  g.addColorStop(0.53, 'rgba(255,225,165,.46)');
-  g.addColorStop(1, 'rgba(255,235,191,0)');
+  g.addColorStop(0, 'rgba(255,255,255,.94)');
+  g.addColorStop(0.53, 'rgba(255,255,255,.46)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   const tex = new T.CanvasTexture(canvas);
@@ -526,8 +497,8 @@ function glowTexture() {
   return tex;
 }
 
-export function buildFurnishings(rugMaterial = materials.rug) {
-  const parts = new Parts({ ...materials, rug: rugMaterial });
+export function buildFurnishings(materials = makeMaterials()) {
+  const parts = new Parts(materials);
   for (const [room, kind, x, z, angle, w, d] of furniture)
     parts.at(x, 0, z, angle, () => furnish(parts, kind, w, d, room));
   for (const [x, z, angle] of [
@@ -546,6 +517,7 @@ export function buildFurnishings(rugMaterial = materials.rug) {
 
 export function buildApartment(manager) {
   const root = new T.Group();
+  const materials = makeMaterials();
   const loader = new T.TextureLoader(manager);
   // Reflect at the apartment root so hinges, asymmetric furniture, animated
   // curtain panels and their shadows all inherit the same handedness.
@@ -579,15 +551,22 @@ export function buildApartment(manager) {
   penumbra.rotation.x = -Math.PI / 2;
   penumbra.position.set(5.12, -0.318, 5.12);
   root.add(penumbra);
-  root.add(slab(footprint, -0.26, 0.19, 0x899e9d, 0.044), slab(footprint, -0.083, 0.06, 0xe4d7b9, 0.025));
-  const mat = paint(0xffffff, bakedTexture(loader, 'a1-floor-cel.webp', false));
-  for (const room of rooms) root.add(horizontalSurface(room.polygon, 0.004, mat));
-  root.add(buildFurnishings(paint(0xffffff, bakedTexture(loader, 'woven-rug.webp', true))));
-  const cut = makeWalls(false),
-    full = makeWalls(true);
+  root.add(slab(footprint, -0.26, 0.19, materials.plinth, 0.044), slab(footprint, -0.083, 0.06, materials.floorLip, 0.025));
+  const floors = {
+    clay: bakedFloor(loader, 'a1-floor-clay.webp'),
+    studio: bakedFloor(loader, 'a1-floor-cel.webp'),
+  };
+  const floorMaterial = paint(0xffffff, floors.clay);
+  for (const room of rooms) root.add(horizontalSurface(room.polygon, 0.004, floorMaterial));
+  root.add(buildFurnishings(materials));
+  const cut = makeWalls(false, materials),
+    full = makeWalls(true, materials);
   full.visible = false;
   root.add(cut, full);
-  const curtains = { living: curtain(0.67, 8.61, 2.36), master: curtain(7.55, 7.61, 1.44) };
+  const curtains = {
+    living: curtain(0.67, 8.61, 2.36, materials),
+    master: curtain(7.55, 7.61, 1.44, materials),
+  };
   Object.values(curtains).forEach((c) => {
     c.set(65);
     root.add(c.left, c.right);
@@ -608,6 +587,11 @@ export function buildApartment(manager) {
   }
   return {
     root,
+    setFinish(style) {
+      floorMaterial.map = floors[style];
+      for (const [key, tones] of Object.entries(finishes)) materials[key].color.setHex(tones[style]);
+      for (const glow of Object.values(glows)) glow.material.color.setHex(style === 'clay' ? 0xfff7ed : 0xffdeab);
+    },
     setFull(value) {
       cut.visible = !value;
       full.visible = value;

@@ -27,6 +27,14 @@ let activePage = 'overview',
   sceneError = '',
   timer;
 let pollRunning = false;
+const finishKey = 'julong.sandbox.finish';
+let finish = new URLSearchParams(location.search).get('style');
+if (finish !== 'studio' && finish !== 'clay') {
+  finish = 'clay';
+  try {
+    if (localStorage.getItem(finishKey) === 'studio') finish = 'studio';
+  } catch { /* The viewer also works when the browser disables storage. */ }
+}
 
 hydrateIcons();
 $('today').textContent = new Intl.DateTimeFormat('zh-CN', {
@@ -35,7 +43,16 @@ $('today').textContent = new Intl.DateTimeFormat('zh-CN', {
   day: 'numeric',
   weekday: 'long',
 }).format(new Date());
-for (const r of rooms) $('room-select').add(new Option(r.name, r.id));
+for (const room of rooms) {
+  $('room-select').add(new Option(room.name, room.id));
+  const shortcut = document.createElement('button');
+  shortcut.type = 'button';
+  shortcut.dataset.roomShortcut = room.id;
+  shortcut.setAttribute('aria-label', '进入' + room.name);
+  shortcut.title = room.name;
+  shortcut.innerHTML = icon(room.icon) + '<span>' + esc(room.name) + '</span>';
+  $('room-shortcuts').append(shortcut);
+}
 $('filter-room').add(new Option('全部房间', ''));
 for (const r of rooms) $('filter-room').add(new Option(r.name, r.id));
 const sheets = drawings($('source-plan'), selectRoom);
@@ -80,9 +97,19 @@ function selectRoom(id) {
   if (!getRoom(id)) return;
   activeRoom = id;
   $('room-select').value = id;
+  for (const button of $('room-shortcuts').children) {
+    button.setAttribute('aria-pressed', String(button.dataset.roomShortcut === id));
+  }
   sheets.select(id);
   viewer?.select(id);
   renderRoom();
+}
+function showFinish() {
+  for (const button of $('finish-selector').children) {
+    button.setAttribute('aria-pressed', String(button.dataset.finish === finish));
+    button.disabled = !viewer;
+  }
+  viewer?.setFinish(finish);
 }
 function setView(mode) {
   view = mode;
@@ -93,6 +120,8 @@ function setView(mode) {
   $('source-plan').hidden = !flat;
   $('canvas-mount').hidden = flat;
   $('labels').hidden = flat;
+  $('finish-selector').hidden = flat;
+  $('source-plan').closest('.stage').classList.toggle('flat', flat);
   for (const el of document.querySelectorAll('.view-tools button')) el.disabled = flat || !viewer;
   $('gesture-text').textContent = {
     iso: '拖动旋转 · 滚轮缩放', top: '图面上方朝上 · 滚轮缩放',
@@ -112,6 +141,7 @@ async function initViewer() {
   try {
     viewer = await createViewer($('canvas-mount'), $('labels'), selectRoom, focusDevice, fallback);
     $('model-status').hidden = true;
+    showFinish();
     viewer.select(activeRoom);
     viewer.update(data?.devices || []);
     setView(view);
@@ -554,7 +584,17 @@ document.addEventListener('click', (e) => {
   if (!b || b.disabled) return;
   if (b.dataset.page) switchPage(b.dataset.page);
   else if (b.dataset.view) setView(b.dataset.view);
-  else if (b.dataset.locate) {
+  else if (b.dataset.finish) {
+    finish = b.dataset.finish;
+    showFinish();
+    const url = new URL(location.href);
+    url.searchParams.set('style', finish);
+    history.replaceState(history.state, '', url);
+    try { localStorage.setItem(finishKey, finish); } catch { /* The URL still records the chosen view. */ }
+  } else if (b.dataset.roomShortcut) {
+    switchPage('overview');
+    selectRoom(b.dataset.roomShortcut);
+  } else if (b.dataset.locate) {
     switchPage('overview');
     selectRoom(b.dataset.locate);
     $('room-select').focus({ preventScroll: true });
@@ -605,6 +645,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) sync();
 });
 selectRoom(activeRoom);
+showFinish();
 setView('iso');
 sync(true);
 initViewer();

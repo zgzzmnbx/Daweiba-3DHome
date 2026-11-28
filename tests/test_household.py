@@ -93,7 +93,7 @@ class DemoTests(unittest.TestCase):
                     html = res.read().decode("utf-8")
                 self.assertIn(f">v{version}</small>", html)
                 self.assertNotIn("{{APP_VERSION}}", html)
-            for name in ("a1-floor-cel", "woven-rug"):
+            for name in ("a1-floor-clay", "a1-floor-cel"):
                 with urlopen(f"{url}/assets/{name}.webp", timeout=3) as res:
                     self.assertEqual(res.headers.get_content_type(), "image/webp")
                     self.assertEqual(res.read(12)[8:], b"WEBP")
