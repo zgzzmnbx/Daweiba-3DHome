@@ -31,12 +31,25 @@ let activePanel = null,
   timer;
 let pollRunning = false;
 const finishKey = 'julong.sandbox.finish';
-let finish = new URLSearchParams(location.search).get('style');
-if (finish !== 'studio' && finish !== 'clay') {
-  finish = 'clay';
+const timeKey = 'julong.sandbox.time';
+function readChoice(param, key, choices) {
+  const explicit = new URLSearchParams(location.search).get(param);
+  if (choices.includes(explicit)) return explicit;
   try {
-    if (localStorage.getItem(finishKey) === 'studio') finish = 'studio';
-  } catch { /* The viewer also works when the browser disables storage. */ }
+    const stored = localStorage.getItem(key);
+    if (choices.includes(stored)) return stored;
+  } catch { /* Storage may be blocked in a private session. */ }
+  return choices[0];
+}
+let finish = readChoice('style', finishKey, ['clay', 'studio']);
+let time = readChoice('time', timeKey, ['day', 'night']);
+
+function rememberAppearance(key, value) {
+  const url = new URL(location.href);
+  url.searchParams.set('style', finish);
+  url.searchParams.set('time', time);
+  history.replaceState(history.state, '', url);
+  try { localStorage.setItem(key, value); } catch { /* The link still records both choices. */ }
 }
 
 hydrateIcons();
@@ -106,12 +119,16 @@ function openRoom(id) {
   selectRoom(id);
   if (!clean) setPanel('room-panel');
 }
-function showFinish() {
+function showAppearance() {
   for (const button of $('finish-selector').children) {
     button.setAttribute('aria-pressed', String(button.dataset.finish === finish));
     button.disabled = !viewer;
   }
-  viewer?.setFinish(finish);
+  const night = time === 'night';
+  $('workspace').dataset.time = time;
+  $('night-toggle').setAttribute('aria-pressed', String(night));
+  $('night-toggle').disabled = !viewer;
+  viewer?.setFinish(finish, night);
 }
 function setView(mode) {
   view = mode;
@@ -123,6 +140,9 @@ function setView(mode) {
   $('canvas-mount').hidden = flat;
   $('labels').hidden = flat;
   $('finish-selector').hidden = flat;
+  $('night-toggle').hidden = flat;
+  $('focus-room').hidden = flat;
+  $('focus-room').disabled = !viewer;
   $('workspace').classList.toggle('flat', flat);
   for (const el of document.querySelectorAll('.view-tools button:not(#clean-enter)')) el.disabled = flat || !viewer;
   $('gesture-text').textContent = {
@@ -143,7 +163,7 @@ async function initViewer() {
   try {
     viewer = await createViewer($('canvas-mount'), $('labels'), $('model-frame'), openRoom, focusDevice, fallback);
     $('model-status').hidden = true;
-    showFinish();
+    showAppearance();
     viewer.select(activeRoom);
     viewer.update(data?.devices || []);
     setView(view);
@@ -614,11 +634,14 @@ document.addEventListener('click', (e) => {
   else if (b.dataset.view) setView(b.dataset.view);
   else if (b.dataset.finish) {
     finish = b.dataset.finish;
-    showFinish();
-    const url = new URL(location.href);
-    url.searchParams.set('style', finish);
-    history.replaceState(history.state, '', url);
-    try { localStorage.setItem(finishKey, finish); } catch { /* The URL still records the chosen view. */ }
+    showAppearance();
+    rememberAppearance(finishKey, finish);
+  } else if (b.id === 'night-toggle') {
+    time = time === 'night' ? 'day' : 'night';
+    showAppearance();
+    rememberAppearance(timeKey, time);
+  } else if (b.id === 'focus-room') {
+    viewer?.focusRoom();
   } else if (b.dataset.roomShortcut) {
     setDirectory(false);
     openRoom(b.dataset.roomShortcut);
@@ -687,7 +710,7 @@ document.addEventListener('visibilitychange', () => {
 });
 selectRoom(activeRoom);
 setPanel(narrowLayout.matches ? null : 'room-panel');
-showFinish();
+showAppearance();
 setView('iso');
 sync(true);
 initViewer();

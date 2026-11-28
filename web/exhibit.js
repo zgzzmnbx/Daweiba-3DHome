@@ -1,0 +1,119 @@
+import * as T from 'three';
+import { RoundedBoxGeometry } from './vendor/three/RoundedBoxGeometry.js';
+import { calibration } from './plan.js';
+
+const plateY = -0.309;
+const width = calibration.size[0] + 1.22, depth = calibration.size[1] + 1.26;
+const cx = calibration.size[0] / 2, cz = calibration.size[1] / 2;
+
+function scalePlate() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 600;
+  canvas.height = 76;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#d4bd90';
+  ctx.font = '24px Consolas, monospace';
+  for (let tick = 0; tick <= 20; tick++) {
+    const x = 25 + tick * 25;
+    const major = tick % 10 === 0;
+    ctx.fillRect(x, 39, 2, major ? 26 : tick % 5 === 0 ? 17 : 9);
+    if (major) ctx.fillText(tick === 20 ? '2 m' : String(tick / 10), x - 4, 31);
+  }
+  ctx.fillRect(25, 39, 502, 2);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 4;
+  // Five hundred texels span two real metres on the plinth.
+  const scale = new T.Mesh(new T.PlaneGeometry(2.4, 0.304),
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+  scale.rotation.x = -Math.PI / 2;
+  scale.position.set(2.0, plateY + 0.007, cz + depth / 2 - 0.26);
+  return scale;
+}
+
+export function createExhibit(renderer) {
+  const root = new T.Group();
+  function tier(w, h, d, y, color, metalness, emissive) {
+    const material = new T.MeshStandardMaterial({ color, metalness, roughness: 0.48, emissive });
+    const mesh = new T.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(0.05, h * 0.32)), material);
+    mesh.position.set(cx, y, cz);
+    mesh.receiveShadow = mesh.castShadow = true;
+    root.add(mesh);
+  }
+  tier(width - 0.16, 0.14, depth - 0.16, -0.637, 0x2b2831, 0.29, 0x11101a);
+  tier(width + 0.025, 0.043, depth + 0.025, -0.549, 0xab8c65, 0.42, 0x40301e);
+  tier(width, 0.20, depth, -0.43, 0x3b3d47, 0.32, 0x151622);
+  tier(width - 0.04, 0.023, depth - 0.04, plateY - 0.0115, 0x575965, 0.22, 0x1c1e29);
+  root.add(scalePlate());
+
+  // Reflections are drawn only on the exposed upper plate. Refresh them when
+  // the camera, house or light changes. Ambient rain never schedules WebGL frames.
+  const target = new T.WebGLRenderTarget(1, 1, { minFilter: T.LinearFilter, magFilter: T.LinearFilter });
+  const mirrorCamera = new T.OrthographicCamera();
+  const projection = new T.Matrix4();
+  const bias = new T.Matrix4().set(
+    0.5,0,0,0.5, 0,0.5,0,0.5, 0,0,0.5,0.5, 0,0,0,1,
+  );
+  const wetMaterial = new T.ShaderMaterial({
+    uniforms: { reflected: { value: target.texture }, mirrorProjection: { value: projection } },
+    vertexShader: `
+      uniform mat4 mirrorProjection;
+      varying vec4 reflectedUV;
+      varying vec3 point;
+      void main() {
+        vec4 world = modelMatrix * vec4(position,1.0);
+        point = world.xyz;
+        reflectedUV = mirrorProjection * world;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: `
+      uniform sampler2D reflected;
+      varying vec4 reflectedUV;
+      varying vec3 point;
+      void main() {
+        vec2 uv = reflectedUV.xy / reflectedUV.w;
+        float ripple = sin(point.x * 12.0 + point.z * 29.0 + 1.3 * sin(point.x * 5.0));
+        uv.y += 0.0011 * ripple;
+        vec3 mirror = texture2D(reflected, uv).rgb * 0.50;
+        mirror += texture2D(reflected, uv + vec2(0.001,0.002)).rgb * 0.25;
+        mirror += texture2D(reflected, uv - vec2(0.001,0.002)).rgb * 0.25;
+        vec3 eye = normalize(cameraPosition - point);
+        float grazing = 1.0 - max(eye.y, 0.0);
+        vec3 slate = vec3(0.015,0.021,0.035);
+        gl_FragColor = vec4(slate + mirror * (0.28 + 0.42 * grazing), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const wet = new T.Mesh(new T.PlaneGeometry(width - 0.10, depth - 0.10), wetMaterial);
+  wet.rotation.x = -Math.PI / 2;
+  wet.position.set(cx, plateY + 0.002, cz);
+  wet.visible = false;
+  root.add(wet);
+
+  const direction = new T.Vector3(), up = new T.Vector3(0, 1, 0);
+  return {
+    root,
+    setNight(on) { wet.visible = on; },
+    reflect(scene, camera, widthPx, heightPx) {
+      if (!wet.visible) return;
+      const scale = Math.min(0.48, 660 / Math.max(widthPx, heightPx));
+      target.setSize(Math.max(1, Math.round(widthPx * scale)), Math.max(1, Math.round(heightPx * scale)));
+      mirrorCamera.copy(camera, false);
+      mirrorCamera.position.y = 2 * wet.position.y - camera.position.y;
+      camera.getWorldDirection(direction).reflect(up).add(mirrorCamera.position);
+      mirrorCamera.up.copy(camera.up).reflect(up);
+      mirrorCamera.lookAt(direction);
+      mirrorCamera.updateMatrixWorld();
+      projection.copy(bias).multiply(mirrorCamera.projectionMatrix).multiply(mirrorCamera.matrixWorldInverse);
+      // Layer 2 contains just the opaque apartment and its three lights, so the
+      // support, controls, ground shadows and reflection surface cannot reflect themselves.
+      mirrorCamera.layers.set(2);
+      const previous = renderer.getRenderTarget();
+      const dirtyShadows = renderer.shadowMap.needsUpdate;
+      renderer.setRenderTarget(target);
+      renderer.render(scene, mirrorCamera);
+      renderer.setRenderTarget(previous);
+      renderer.shadowMap.needsUpdate = dirtyShadows;
+    },
+  };
+}

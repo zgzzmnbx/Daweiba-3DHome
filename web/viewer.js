@@ -2,11 +2,12 @@ import { rooms, roomAt, footprint, anchors } from './plan.js';
 import { icon } from './icons.js';
 
 export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, onLoss) {
-  const [T, { OrbitControls }, { buildApartment, horizontalSurface }, { createInkPass }] = await Promise.all([
+  const [T, { OrbitControls }, { buildApartment, horizontalSurface }, { createInkPass }, { createExhibit }] = await Promise.all([
     import('three'),
     import('./vendor/three/OrbitControls.js'),
     import('./model.js'),
     import('./ink.js'),
+    import('./exhibit.js'),
   ]);
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.setClearColor(0xf5f6f8, 0);
@@ -55,12 +56,18 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   await loaded;
   scene.add(apartment.root);
   const ink = createInkPass(renderer, scene, camera, apartment.root);
+  const exhibit = createExhibit(renderer);
+  scene.add(exhibit.root);
+  apartment.root.traverse(object => {
+    if (object.isMesh && !object.material.transparent) object.layers.enable(2);
+  });
+  for (const light of [sky, sun, fill]) light.layers.enable(2);
   const ground = new T.Mesh(
     new T.PlaneGeometry(160, 160),
     new T.ShadowMaterial({ color: 0x111319, opacity: 0.35, depthWrite: false }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.322;
+  ground.position.y = -0.710;
   ground.receiveShadow = true;
   scene.add(ground);
   const material = new T.MeshBasicMaterial({
@@ -96,9 +103,45 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   const projected = new T.Vector3(),
     center = new T.Vector3(4.67, -0.30, 4.35);
   const fullCenterY = 0.78;
+  let travelFrame = 0;
+  function stopTravel() {
+    cancelAnimationFrame(travelFrame);
+    travelFrame = 0;
+  }
+  function focusRoom() {
+    if (!shown) return;
+    stopTravel();
+    const room = rooms.find(r => r.id === activeId);
+    const safe = frame.getBoundingClientRect();
+    const extent = new T.Box3();
+    for (const [x, z] of room.polygon) {
+      for (const y of [0, fullWalls ? 2.7 : 1.1]) {
+        extent.expandByPoint(new T.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse));
+      }
+    }
+    const span = extent.getSize(new T.Vector3()), unit = (camera.right - camera.left) / width;
+    const zoom = T.MathUtils.clamp(0.80 * unit * Math.min(safe.width / span.x, safe.height / span.y), 1.35, 2.85);
+    const from = control.target.clone(), offset = camera.position.clone().sub(from);
+    const destination = new T.Vector3(room.label[0], fullWalls ? 1.0 : 0.43, room.label[1]);
+    const initialZoom = camera.zoom, start = performance.now();
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 460;
+    function move(now) {
+      const progress = duration ? Math.min(1, (now - start) / duration) : 1;
+      const smooth = progress * progress * (3 - 2 * progress);
+      control.target.lerpVectors(from, destination, smooth);
+      camera.position.copy(control.target).add(offset);
+      camera.zoom = T.MathUtils.lerp(initialZoom, zoom, smooth);
+      camera.updateProjectionMatrix();
+      control.update();
+      redraw();
+      travelFrame = progress < 1 ? requestAnimationFrame(move) : 0;
+    }
+    move(start);
+  }
   function paint() {
     request = 0;
     if (!shown || document.hidden || width < 2 || height < 2) return;
+    exhibit.reflect(scene, camera, width, height);
     renderer.render(scene, camera);
     ink.draw();
     for (const room of rooms) {
@@ -138,8 +181,8 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       renderer.setDrawingBufferSize(width, height, density);
       ink.resize(width, height);
     }
-    const vertical = mode === 'top' ? 10.35 : fullWalls ? 10.9 : portraitAngle ? 10.2 : 9.03;
-    const horizontal = mode === 'top' ? 10.6 : portraitAngle ? 11.7 : fullWalls ? 13.8 : 13.3;
+    const vertical = mode === 'top' ? 10.72 : fullWalls ? 11.4 : portraitAngle ? 11.9 : 10.45;
+    const horizontal = mode === 'top' ? 11.18 : portraitAngle ? 13.2 : 15.35;
     const unit = Math.max(vertical / safe.height, horizontal / safe.width);
     const halfW = width * unit / 2, halfH = height * unit / 2;
     Object.assign(camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
@@ -151,11 +194,12 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     redraw();
   }
   function reset() {
+    stopTravel();
     control.target.copy(center);
     if (fullWalls && mode === 'iso') control.target.y = fullCenterY;
     portraitAngle = mount.clientWidth < mount.clientHeight;
     const eye = mode === 'top' ? new T.Vector3(0, 26, 0.002)
-      : portraitAngle ? new T.Vector3(2.4, 22, 10.4) : new T.Vector3(10.5, 16.4, 16.5);
+      : portraitAngle ? new T.Vector3(2.4, 22, 10.4) : new T.Vector3(10.8, 14.9, 17.5);
     camera.up.set(0, 1, 0);
     camera.position.copy(control.target).add(eye);
     if (mode === 'top') camera.up.set(0, 0, -1);
@@ -170,6 +214,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     resize();
   }
   function select(id) {
+    if (activeId !== id) stopTravel();
     activeId = id;
     if (selectedSurface) {
       scene.remove(selectedSurface, outline);
@@ -190,6 +235,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     redraw();
   }
   control.addEventListener('change', redraw);
+  control.addEventListener('start', stopTravel);
   const ray = new T.Raycaster(),
     hitPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
   let down = null,
@@ -234,11 +280,13 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   });
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
+    stopTravel();
     shown = false;
     onLoss();
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) redraw();
+    if (document.hidden) stopTravel();
+    else redraw();
   });
   const layout = new ResizeObserver(resize);
   layout.observe(mount);
@@ -248,16 +296,21 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   return {
     select,
     reset,
-    setFinish(style) {
+    focusRoom,
+    setFinish(style, night = false) {
       apartment.setFinish(style);
-      ink.setFinish(style);
+      apartment.setNight(night);
+      ink.setFinish(style, night);
+      exhibit.setNight(night);
       const clay = style === 'clay';
-      sky.color.setHex(clay ? 0xf3f5fa : 0xf3f3f8);
-      sky.groundColor.setHex(clay ? 0xb9bcc2 : 0xc0b8af);
-      sky.intensity = clay ? 1.48 : 1.33;
-      sun.color.setHex(clay ? 0xfffcf7 : 0xffedda);
-      sun.intensity = clay ? 1.74 : 1.92;
-      fill.color.setHex(clay ? 0xdae1ed : 0xc7d9ed);
+      sky.color.setHex(night ? 0x96aacd : clay ? 0xf3f5fa : 0xf3f3f8);
+      sky.groundColor.setHex(night ? 0x514862 : clay ? 0xb9bcc2 : 0xc0b8af);
+      sky.intensity = night ? 0.55 : clay ? 1.48 : 1.33;
+      sun.color.setHex(night ? 0x94aee0 : clay ? 0xfffcf7 : 0xffedda);
+      sun.intensity = night ? 0.57 : clay ? 1.74 : 1.92;
+      fill.color.setHex(night ? 0xa29cce : clay ? 0xdae1ed : 0xc7d9ed);
+      fill.intensity = night ? 0.26 : 0.31;
+      material.opacity = night ? 0.025 : 0.045;
       redraw();
     },
     setLabels(v) {
@@ -269,6 +322,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       redraw();
     },
     setMode(v) {
+      stopTravel();
       shown = v === 'iso' || v === 'top';
       if (shown) {
         mode = v;
@@ -277,6 +331,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     },
     setFull(v) {
       if (v === fullWalls) return;
+      stopTravel();
       fullWalls = v;
       apartment.setFull(v);
       renderer.shadowMap.needsUpdate = true;
@@ -289,6 +344,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       resize();
     },
     zoom(factor) {
+      stopTravel();
       camera.zoom = T.MathUtils.clamp(camera.zoom * factor, control.minZoom, control.maxZoom);
       camera.updateProjectionMatrix();
       redraw();

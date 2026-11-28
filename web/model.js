@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from './vendor/three/RoundedBoxGeometry.js';
 import { homeFrame, referencePlan } from './plan.js';
+import { createRoomLighting } from './room-lights.js';
 
 const { footprint, furniture, rooms, walls } = referencePlan;
 
@@ -11,6 +12,10 @@ const geometries = {
   ball: new T.SphereGeometry(0.5, 14, 10),
   drum: new T.CylinderGeometry(0.5, 0.5, 1, 32),
   pot: new T.CylinderGeometry(0.5, 0.36, 1, 20),
+  shade: new T.LatheGeometry([
+    [0.465, -0.46], [0.5, -0.42], [0.49, -0.31], [0.45, -0.14], [0.36, 0.03],
+    [0.24, 0.18], [0.13, 0.29], [0.10, 0.44], [0, 0.44],
+  ].map(([r, y]) => new T.Vector2(r, y)), 32),
 };
 const finishes = {
   chalk:     { clay: 0xf8f7f4, studio: 0xf5eddf },
@@ -25,6 +30,9 @@ const finishes = {
   body:      { clay: 0xe6e5e2, studio: 0xc89b73 },
   metal:     { clay: 0xa5a8ab, studio: 0x676765 },
   glass:     { clay: 0xd7dce0, studio: 0xb5cbca },
+  windowPane: { clay: 0xd7dce0, studio: 0xa6bfcb },
+  brass:     { clay: 0xdad6d0, studio: 0xaf885b },
+  opal:      { clay: 0xfaf9f6, studio: 0xffe5bc },
   display:   { clay: 0xa5a8ab, studio: 0x303b48 },
   leaf:      { clay: 0xd5d6d4, studio: 0x648573 },
   shoot:     { clay: 0xe4e4e0, studio: 0x98aa83 },
@@ -181,7 +189,7 @@ export function makeWalls(full, materials = makeMaterials()) {
             top = full ? 2.28 : 0.7;
           beam(a, b, 0, sill, w.width);
           beam(a, b, sill - 0.012, 0.035, w.width + 0.055, 'edge');
-          beam(a, b, sill + 0.028, top - sill - 0.03, 0.028, 'glass');
+          beam(a, b, sill + 0.028, top - sill - 0.03, 0.028, 'windowPane');
           for (const t of [a + 0.02, (a + b) / 2, b - 0.02])
             beam(t - 0.015, t + 0.015, sill, top - sill, 0.056, 'chalk');
           beam(a, b, top - 0.025, 0.035, 0.065, 'edge');
@@ -218,11 +226,14 @@ export function makeWalls(full, materials = makeMaterials()) {
   return parts.finish();
 }
 
-function furnish(parts, kind, w, d, room) {
+function furnish(parts, kind, w, d, room, emitters) {
   const put = (...args) => parts.part(...args);
   const box = (mat, x, y, z, ww, hh, dd, ...rot) => put('eased', mat, x, y, z, ww, hh, dd, ...rot);
   const soft = (mat, x, y, z, ww, hh, dd, ...rot) => put('cushion', mat, x, y, z, ww, hh, dd, ...rot);
   const cylinder = (mat, x, y, z, diam, h, ...rot) => put('drum', mat, x, y, z, diam, h, diam, ...rot);
+  const emitter = (x, y, z, size) => {
+    emitters.push({ room, position: new T.Vector3(x, y, z).applyMatrix4(parts.frame), size });
+  };
   const legs = (h, inset = 0.08) => {
     for (const x of [-w / 2 + inset, w / 2 - inset])
       for (const z of [-d / 2 + inset, d / 2 - inset]) box('ash', x, h / 2, z, 0.042, h, 0.042);
@@ -268,6 +279,11 @@ function furnish(parts, kind, w, d, room) {
         cylinder('ash', -0.13, h + 0.085, 0.29, 0.12, 0.09);
       }
       if (kind === 'table') {
+        cylinder('brass', 0, 2.24, 0, 0.12, 0.032);
+        cylinder('metal', 0, 1.98, 0, 0.013, 0.50);
+        put('shade', 'brass', 0, 1.65, 0, 0.47, 0.24, 0.47);
+        put('ball', 'opal', 0, 1.545, 0, 0.44, 0.09, 0.44);
+        emitter(0, 1.54, 0, 0.83);
         box('linen', 0, h + 0.04, 0, w * 0.32, 0.009, d * 0.92);
         for (const side of [-1, 1]) {
           cylinder('porcelain', side * w * 0.28, h + 0.052, -d * 0.18, 0.19, 0.017);
@@ -279,6 +295,13 @@ function furnish(parts, kind, w, d, room) {
         put('ball', 'leaf', -0.012, h + 0.235, 0.044, 0.075, 0.11, 0.037, -8, 0, 48);
       }
       if (kind === 'desk' && w > 1) {
+        const lx = -w * 0.30;
+        cylinder('brass', lx, h + 0.055, 0.06, 0.19, 0.036);
+        cylinder('metal', lx, h + 0.20, 0.06, 0.022, 0.30);
+        box('brass', lx + 0.055, h + 0.35, 0.06, 0.14, 0.023, 0.027);
+        put('shade', 'brass', lx + 0.113, h + 0.318, 0.07, 0.21, 0.13, 0.21);
+        put('ball', 'opal', lx + 0.113, h + 0.265, 0.07, 0.18, 0.045, 0.18);
+        emitter(lx + 0.113, h + 0.265, 0.07, 0.44);
         box('metal', 0, h + 0.075, -0.02, 0.24, 0.05, 0.12);
         box('ash', 0, h + 0.16, -0.03, 0.06, 0.14, 0.05);
         box('edge', 0, h + 0.39, -0.07, 0.63, 0.4, 0.035);
@@ -366,7 +389,9 @@ function furnish(parts, kind, w, d, room) {
       if (kind === 'side' && w > 0.45) {
         cylinder('edge', 0, h + 0.05, 0, 0.16, 0.05);
         cylinder('metal', 0, h + 0.15, 0, 0.032, 0.2);
-        put('pot', 'paper', 0, h + 0.31, 0, 0.23, 0.19, 0.23, 180);
+        put('pot', 'opal', 0, h + 0.31, 0, 0.23, 0.19, 0.23, 180);
+        cylinder('brass', 0, h + 0.409, 0, 0.067, 0.014);
+        emitter(0, h + 0.31, 0, 0.56);
       }
       break;
     }
@@ -499,8 +524,9 @@ function glowTexture() {
 
 export function buildFurnishings(materials = makeMaterials()) {
   const parts = new Parts(materials);
+  const emitters = [];
   for (const [room, kind, x, z, angle, w, d] of furniture)
-    parts.at(x, 0, z, angle, () => furnish(parts, kind, w, d, room));
+    parts.at(x, 0, z, angle, () => furnish(parts, kind, w, d, room, emitters));
   for (const [x, z, angle] of [
     [0.28, 5.18, 90],
     [9.12, 5.09, -90],
@@ -512,12 +538,19 @@ export function buildFurnishings(materials = makeMaterials()) {
     });
   }
   ledges(parts);
-  return parts.finish();
+  const group = parts.finish();
+  group.userData.emitters = emitters;
+  return group;
 }
 
 export function buildApartment(manager) {
   const root = new T.Group();
   const materials = makeMaterials();
+  const lighting = createRoomLighting();
+  for (const name of Object.keys(finishes)) {
+    const emission = name === 'windowPane' ? 0.85 : name === 'opal' ? 2.1 : 0;
+    lighting.apply(materials[name], emission);
+  }
   const loader = new T.TextureLoader(manager);
   // Reflect at the apartment root so hinges, asymmetric furniture, animated
   // curtain panels and their shadows all inherit the same handedness.
@@ -557,8 +590,10 @@ export function buildApartment(manager) {
     studio: bakedFloor(loader, 'a1-floor-cel.webp'),
   };
   const floorMaterial = paint(0xffffff, floors.clay);
+  lighting.apply(floorMaterial);
   for (const room of rooms) root.add(horizontalSurface(room.polygon, 0.004, floorMaterial));
-  root.add(buildFurnishings(materials));
+  const furnishings = buildFurnishings(materials);
+  root.add(furnishings);
   const cut = makeWalls(false, materials),
     full = makeWalls(true, materials);
   full.visible = false;
@@ -573,6 +608,17 @@ export function buildApartment(manager) {
   });
   const mask = glowTexture(),
     glows = {};
+  const halos = furnishings.userData.emitters.map(({ room, position, size }) => {
+    const halo = new T.Sprite(new T.SpriteMaterial({
+      map: mask, color: 0xffbe79, blending: T.AdditiveBlending, depthWrite: false, opacity: 0,
+    }));
+    halo.position.copy(position);
+    halo.scale.setScalar(size);
+    halo.raycast = () => {};
+    halo.renderOrder = 3;
+    root.add(halo);
+    return { room, halo };
+  });
   for (const room of rooms) {
     const [x, z] = room.label;
     const light = new T.Mesh(
@@ -587,6 +633,11 @@ export function buildApartment(manager) {
   }
   return {
     root,
+    setNight(on) {
+      lighting.setNight(on);
+      for (const glow of Object.values(glows)) glow.visible = !on;
+      for (const { halo } of halos) halo.visible = on;
+    },
     setFinish(style) {
       floorMaterial.map = floors[style];
       for (const [key, tones] of Object.entries(finishes)) materials[key].color.setHex(tones[style]);
@@ -597,6 +648,8 @@ export function buildApartment(manager) {
       full.visible = value;
     },
     update(devices) {
+      lighting.update(devices);
+      for (const { room, halo } of halos) halo.material.opacity = 0.31 * lighting.power(room);
       for (const [room, glow] of Object.entries(glows)) {
         const lamp = devices.find((d) => d.room === room && d.kind === 'light');
         glow.material.opacity = lamp?.online && lamp.on ? 0.14 + (0.27 * (lamp.value ?? 100)) / 100 : 0;

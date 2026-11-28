@@ -12,11 +12,14 @@
     </script>
     <link rel="modulepreload" href="/vendor/three/three.module.min.js" />
     <link rel="modulepreload" href="/vendor/three/three.core.min.js" />
+    <link rel="modulepreload" href="/model.js" />
+    <link rel="modulepreload" href="/exhibit.js" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
     <main id="workspace" aria-label="聚龙湾智能家居沙盘">
       <h1 class="sr">聚龙湾家庭沙盘</h1>
+      <div class="rain-air" aria-hidden="true"></div>
       <div id="canvas-mount"></div>
       <div id="labels"></div>
       <div class="hud">
@@ -43,6 +46,9 @@
             <button data-view="source" aria-pressed="false">原图</button>
           </div>
           <div class="connect-wrap">
+            <button id="night-toggle" class="float-card" aria-controls="canvas-mount" aria-pressed="false" title="沙盘夜景照明" disabled>
+              <i data-icon="moon"></i>夜景
+            </button>
             <button id="connection" class="float-card" aria-label="查看家庭连接" aria-haspopup="dialog">
               <span class="dot"></span><span id="mode-name">连接中</span><i data-icon="chevron"></i>
             </button>
@@ -59,6 +65,7 @@
           <section id="room-panel" class="inspector float-card" aria-labelledby="room-panel-title" hidden>
             <div class="panel-top">
               <h2 id="room-panel-title" tabindex="-1"><i data-icon="sliders"></i>房间控制</h2>
+              <button id="focus-room" title="将镜头移近当前房间" aria-label="房间特写" disabled><i data-icon="frame"></i>特写</button>
               <button id="refresh" class="icon-btn" title="同步设备状态" aria-label="同步设备状态"><i data-icon="refresh"></i></button>
               <button data-close-panel class="icon-btn" title="收起房间控制" aria-label="收起房间控制"><i data-icon="x"></i></button>
             </div>

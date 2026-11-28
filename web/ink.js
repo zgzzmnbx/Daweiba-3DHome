@@ -63,9 +63,9 @@ export function createInkPass(renderer, scene, camera, apartment) {
   screen.add(quad);
   const pixels = new T.Vector2();
   return {
-    setFinish(style) {
-      uniforms.ink.value.setHex(style === 'clay' ? 0x646774 : 0x383b44);
-      uniforms.opacity.value = style === 'clay' ? 0.75 : 0.90;
+    setFinish(style, night) {
+      uniforms.ink.value.setHex(night ? 0x1b1b30 : style === 'clay' ? 0x646774 : 0x383b44);
+      uniforms.opacity.value = night ? 0.66 : style === 'clay' ? 0.75 : 0.90;
     },
     resize(width, height) {
       renderer.getDrawingBufferSize(pixels);

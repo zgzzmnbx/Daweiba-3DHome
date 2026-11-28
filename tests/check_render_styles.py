@@ -97,6 +97,9 @@ def check(browser, origin):
     expect(private.locator('[data-finish="studio"]')).to_have_attribute("aria-pressed", "true")
     private.get_by_role("button", name="白模", exact=True).click()
     expect(private.locator('[data-finish="clay"]')).to_have_attribute("aria-pressed", "true")
+    private.get_by_role("button", name="夜景", exact=True).click()
+    expect(private.locator("#night-toggle")).to_have_attribute("aria-pressed", "true")
+    assert "time=night" in private.url
     private.close()
 
 
@@ -167,7 +170,8 @@ def check_workspace(browser, origin):
         assert panel["x"] >= 0 and panel["x"] + panel["width"] <= width, panel
         assert panel["y"] > 0 and panel["y"] + panel["height"] < height, panel
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight")
-        pairs = [(".modes", "#finish-selector"), (".dock", ".tools-region")]
+        pairs = [(".modes", "#finish-selector"), (".dock", ".tools-region"), (".brand", "#night-toggle"),
+                 (".modes", "#night-toggle"), ("#night-toggle", "#connection")]
         for first, second in pairs:
             a, b = (page.locator(selector).bounding_box() for selector in (first, second))
             assert a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"] or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"], (width, first, second)
@@ -201,6 +205,7 @@ def check_fallback(browser, origin):
     page.goto(origin)
     expect(page.locator('[data-view="plan"]')).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#gesture-text")).to_contain_text("三维不可用")
+    expect(page.locator("#night-toggle")).to_be_hidden()
     page.locator('[data-sheet="home"] [data-room="study"]').click()
     expect(page.locator("#room-name")).to_have_text("书房")
     page.get_by_role("button", name="收起房间控制").click()
@@ -210,14 +215,95 @@ def check_fallback(browser, origin):
     page.close()
 
 
+def room_luminance(page, name):
+    # Sample just below the room label in the overhead view, inside the real WebGL scene.
+    x, y = page.locator(".map-label").filter(has_text=name).evaluate(
+        "el => [parseFloat(el.style.left), parseFloat(el.style.top)]")
+    image = page.screenshot(clip={"x": x + 8, "y": y + 12, "width": 26, "height": 26})
+    return page.evaluate("""async encoded => {
+      const data = Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([data], {type:'image/png'}));
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+      let sum = 0;
+      for (let i = 0; i < pixels.length; i += 4)
+        sum += .2126 * pixels[i] + .7152 * pixels[i+1] + .0722 * pixels[i+2];
+      return sum * 4 / pixels.length;
+    }""", b64encode(image).decode("ascii"))
+
+
+def check_night(browser, origin):
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    errors, writes = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.on("request", lambda req: writes.append(req.url) if req.method == "POST" else None)
+    page.goto(origin + "/?style=studio&time=night")
+    night = page.get_by_role("button", name="夜景", exact=True)
+    expect(night).to_be_enabled()
+    expect(night).to_have_attribute("aria-pressed", "true")
+    assert page.locator(".rain-air").evaluate("e => getComputedStyle(e, '::before').animationName") == "none"
+    canvas = page.locator("canvas").element_handle()
+    labels = page.locator(".map-label")
+    positions = "ns => ns.map(n => [n.style.left,n.style.top])"
+    whole = frame(page)
+    page.get_by_role("button", name="房间特写").click()
+    close = frame(page)
+    assert changed_pixels(page, whole, close) > .05
+    anchors = labels.evaluate_all(positions)
+    for style in ["clay", "studio"]:
+        page.locator("[data-finish=" + style + "]").click()
+        dark = frame(page)
+        night.focus()
+        page.keyboard.press("Space")
+        assert changed_pixels(page, dark, frame(page)) > .2
+        night.click()
+        assert changed_pixels(page, dark, frame(page)) < .002
+        assert labels.evaluate_all(positions) == anchors
+    assert canvas.evaluate("c => c === document.querySelector('canvas')") and not writes
+    page.goto(origin)
+    expect(night).to_have_attribute("aria-pressed", "true")
+    page.goto(origin + "/?time=day")
+    expect(night).to_be_enabled()
+    expect(night).to_have_attribute("aria-pressed", "false")
+    night.click()
+    page.locator('[data-view="plan"]').click()
+    expect(night).to_be_hidden()
+    expect(page.locator(".rain-air")).to_be_hidden()
+    page.locator('[data-view="top"]').click()
+    expect(night).to_have_attribute("aria-pressed", "true")
+    level = page.locator("#level-living_light")
+    switch = page.get_by_role("switch", name="客厅主灯开关")
+    expect(switch).to_have_attribute("aria-checked", "true")
+    level.press("End")
+    expect(level).to_have_value("100")
+    expect(level).to_be_enabled()
+    bright = room_luminance(page, "客厅")
+    unlit = room_luminance(page, "主卧")
+    with page.expect_response(lambda r: r.url.endswith("/api/command") and r.request.method == "POST"):
+        level.evaluate("""el => { el.value = '20'; el.dispatchEvent(new Event('change', {bubbles:true})); }""")
+    expect(level).to_be_enabled()
+    dim = room_luminance(page, "客厅")
+    switch.click()
+    expect(switch).to_have_attribute("aria-checked", "false")
+    off = room_luminance(page, "客厅")
+    assert bright > dim + 12 and dim > off + 4, (bright, dim, off)
+    assert abs(room_luminance(page, "主卧") - unlit) < 2
+    assert not errors, errors
+    print("Night lighting / living room luminance, 100%, 20%, off:", *(round(v, 1) for v in [bright, dim, off]))
+    page.close()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, serve(make_server(0, Demo(Path(tmp) / "demo.db"))) as origin:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge", args=["--no-proxy-server", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
             try:
                 check(browser, origin)
+                check_night(browser, origin)
                 check_workspace(browser, origin)
                 check_fallback(browser, origin)
             finally:
                 browser.close()
-    print("PASS immersive viewport, floating cards, orbit, device and scene controls, fallback, dual finishes and mobile layouts")
+    print("PASS night lighting, room close-up, immersive viewport, floating controls, fallback, dual finishes and mobile layouts")
