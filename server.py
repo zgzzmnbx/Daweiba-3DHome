@@ -4,6 +4,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -46,9 +47,10 @@ def accepts_gzip(header):
 class Handler(BaseHTTPRequestHandler):
     server_version = f"JulongPanel/{VERSION}"
 
-    def __init__(self, *args, home, public_origin, **kwargs):
+    def __init__(self, *args, home, public_origin, lan_origin, **kwargs):
         self.home = home
         self.public_origin = public_origin
+        self.lan_origin = lan_origin
         super().__init__(*args, **kwargs)
 
     def respond(self, status, data, media="application/json; charset=utf-8"):
@@ -85,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
             return "http://" + host
         if self.public_origin and "https://" + host == self.public_origin:
             return self.public_origin
+        if self.lan_origin and "http://" + host == self.lan_origin:
+            return self.lan_origin
         return None
 
     def do_GET(self):
@@ -120,7 +124,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         expected = self.request_origin()
         origin = self.headers.get("Origin")
-        local_client = expected is not None and expected != self.public_origin
+        # A TCP forward preserves Host but connects from loopback. A shared listener
+        # therefore requires a matching Origin for writes, including loopback aliases.
+        local_client = self.lan_origin is None and expected is not None and expected != self.public_origin
         if (
             expected is None
             or (origin != expected and not (local_client and origin is None))
@@ -188,12 +194,28 @@ class PanelServer(ThreadingHTTPServer):
     request_queue_size = max(32, ThreadingHTTPServer.request_queue_size)
 
 
-def make_server(port, adapter, public_origin=None):
+def lan_demo_origin(value):
+    parsed = urlsplit(value)
+    addr = ipaddress.IPv4Address(parsed.hostname or "")
+    networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    if (parsed.scheme != "http" or not any(addr in ipaddress.IPv4Network(n) for n in networks)
+            or parsed.username is not None or parsed.password is not None
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.port == 0):
+        raise ValueError("请填写家庭局域网 IPv4 的 HTTP 站点根地址")
+    port = f":{parsed.port}" if parsed.port not in (None, 80) else ""
+    return f"http://{addr}{port}"
+
+
+def make_server(port, adapter, public_origin=None, *, lan_origin=None):
     if public_origin is not None:
         if adapter.mode != "demo":
             raise ValueError("公网入口仅支持演示家庭")
         public_origin = https_origin(public_origin)
-    handler = partial(Handler, home=Household(adapter), public_origin=public_origin)
+    if lan_origin is not None:
+        if not public_origin:
+            raise ValueError("局域网转发仅支持独立演示家庭")
+        lan_origin = lan_demo_origin(lan_origin)
+    handler = partial(Handler, home=Household(adapter), public_origin=public_origin, lan_origin=lan_origin)
     return PanelServer(("127.0.0.1", port), handler)
 
 
@@ -206,6 +228,7 @@ def main():
     mode.add_argument("--public-demo-origin", metavar="HTTPS_ORIGIN", type=https_origin,
                       help="通过指定 HTTPS 入口发布独立演示家庭")
     args = cli.parse_args()
+    lan_origin = None
     try:
         if args.live:
             path = Path(os.environ.get("JULONG_HA_MAP", ROOT / "local" / "entities.json"))
@@ -217,12 +240,18 @@ def main():
         else:
             database = "public-demo.sqlite3" if args.public_demo_origin else "demo.sqlite3"
             adapter = Demo(ROOT / "local" / database)
+            lan_config = ROOT / "local" / "lan-demo-origin.txt"
+            if args.public_demo_origin and lan_config.is_file():
+                lan_origin = lan_config.read_text(encoding="utf-8-sig").strip()
     except (ValueError, OSError, sqlite3.Error):
         print("配置读取失败，请核对 README 和本地配置。", file=sys.stderr)
         return 2
     url = f"http://127.0.0.1:{args.port}"
     try:
-        server = make_server(args.port, adapter, args.public_demo_origin)
+        server = make_server(args.port, adapter, args.public_demo_origin, lan_origin=lan_origin)
+    except ValueError:
+        print("局域网演示地址无效，请核对 local/lan-demo-origin.txt。", file=sys.stderr)
+        return 2
     except OSError:
         try:
             with urlopen(url + "/api/info", timeout=1) as res:

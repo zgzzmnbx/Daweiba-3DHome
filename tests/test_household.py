@@ -129,6 +129,28 @@ class DemoTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 403)
                 error.exception.close()
 
+    def test_lan_and_public_share_demo_and_require_their_own_origin(self):
+        lan = "http://192.168.31.102:1286"
+        public = "https://panel.example:1286"
+        headers = {"Host": "192.168.31.102:1286", "X-Home-Panel": "1", "Content-Type": "application/json"}
+        body = b'{"id":"entry_light","action":"on"}'
+        with tempfile.TemporaryDirectory() as tmp:
+            adapter = Demo(Path(tmp) / "shared.db")
+            with serve(make_server(0, adapter, public, lan_origin=lan)) as url:
+                with urlopen(Request(url + "/api/command", body, headers | {"Origin": lan})) as res:
+                    self.assertEqual(json.load(res)["receipts"][0]["status"], "confirmed")
+                with urlopen(Request(url + "/api/home", headers={"Host": "panel.example:1286"})) as res:
+                    self.assertTrue(next(d for d in json.load(res)["devices"] if d["id"] == "entry_light")["on"])
+                for extra in ({}, {"Origin": public}, {"Host": "other.example:1286", "Origin": lan}):
+                    with self.subTest(extra=extra), self.assertRaises(HTTPError) as err:
+                        urlopen(Request(url + "/api/command", body, headers | extra))
+                    self.assertEqual(err.exception.code, 403)
+                    err.exception.close()
+            with self.assertRaises(ValueError):
+                make_server(0, adapter, lan_origin=lan)
+            with self.assertRaises(ValueError):
+                make_server(0, adapter, public, lan_origin="http://1.1.1.1:1286")
+
     def test_persistence_and_scene_values(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "demo.sqlite3"
