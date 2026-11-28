@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+if [ "${RENEWED_LINEAGE:-}" = /etc/letsencrypt/live/daweiba-control-ip ] && systemctl is-active --quiet julong-public.service; then
+    systemctl reload julong-public.service
+fi

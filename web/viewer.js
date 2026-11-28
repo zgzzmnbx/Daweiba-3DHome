@@ -1,0 +1,282 @@
+import { rooms, roomAt, footprint, anchors } from './plan.js';
+import { icon } from './icons.js';
+
+export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) {
+  const [T, { OrbitControls }, { buildApartment, horizontalSurface }] = await Promise.all([
+    import('three'),
+    import('./vendor/three/OrbitControls.js'),
+    import('./model.js'),
+  ]);
+  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0xf5f6f8, 0);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.VSMShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  const canvas = renderer.domElement;
+  canvas.setAttribute('aria-label', '聚龙湾 A1 三维户型，拖动旋转，滚轮缩放');
+  mount.append(canvas);
+  const scene = new T.Scene(),
+    camera = new T.OrthographicCamera(-8, 8, 6, -6, 0.1, 110);
+  const control = new OrbitControls(camera, canvas);
+  control.enablePan = false;
+  control.enableDamping = false;
+  control.minZoom = 0.62;
+  control.maxZoom = 3.25;
+  control.minPolarAngle = 0.006;
+  control.maxPolarAngle = Math.PI * 0.435;
+  control.rotateSpeed = 0.65;
+  control.zoomSpeed = 0.8;
+  control.touches.TWO = T.TOUCH.DOLLY_ROTATE;
+  const sky = new T.HemisphereLight(0xffffff, 0xd3dbe3, 2.02);
+  const sun = new T.DirectionalLight(0xfffcf6, 1.12);
+  sun.position.set(-3, 14, 4);
+  sun.target.position.set(4.7, 0, 4.4);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 0.2, far: 34 });
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.radius = 4;
+  sun.shadow.blurSamples = 10;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.012;
+  const fill = new T.DirectionalLight(0xd8e4fa, 0.39);
+  fill.position.set(9, 6, -7);
+  scene.add(sky, sun, sun.target, fill);
+  const apartment = buildApartment();
+  scene.add(apartment.root);
+  const ground = new T.Mesh(
+    new T.PlaneGeometry(160, 160),
+    new T.ShadowMaterial({ opacity: 0.057, depthWrite: false }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.322;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const material = new T.MeshBasicMaterial({
+    color: 0x839fe4,
+    transparent: true,
+    opacity: 0.115,
+    depthWrite: false,
+  });
+  let selectedSurface,
+    outline,
+    activeId = 'living',
+    showAll = false,
+    mode = 'iso',
+    shown = true,
+    request = 0,
+    width = 0,
+    height = 0;
+  const labels = new Map();
+  let showDevices = false;
+  const devicePins = new Map();
+  for (const room of rooms) {
+    const label = document.createElement('button');
+    label.className = 'map-label';
+    label.type = 'button';
+    label.textContent = room.name;
+    label.setAttribute('aria-label', '选择' + room.name);
+    label.addEventListener('click', () => onRoom(room.id));
+    labelLayer.append(label);
+    labels.set(room.id, label);
+  }
+  const projected = new T.Vector3(),
+    center = new T.Vector3(4.67, 0.15, 4.35);
+  function paint() {
+    request = 0;
+    if (!shown || document.hidden || width < 2 || height < 2) return;
+    renderer.render(scene, camera);
+    for (const room of rooms) {
+      const label = labels.get(room.id),
+        selected = room.id === activeId;
+      projected.set(room.label[0], mode === 'top' ? 0.15 : 0.86, room.label[1]).project(camera);
+      const x = ((projected.x + 1) * width) / 2,
+        y = ((1 - projected.y) * height) / 2;
+      label.hidden = (!showAll && !selected) || x < 20 || x > width - 20 || y < 9 || y > height - 8;
+      label.classList.toggle('selected', selected);
+      label.style.left = x + 'px';
+      label.style.top = y + 'px';
+    }
+    for (const { el, device } of devicePins.values()) {
+      el.hidden = !showDevices || device.room !== activeId || !device.bound;
+      if (el.hidden) continue;
+      projected.fromArray(anchors[device.id]).project(camera);
+      const x = ((projected.x + 1) * width) / 2,
+        y = ((1 - projected.y) * height) / 2;
+      el.hidden = x < 12 || x > width - 12 || y < 12 || y > height - 12;
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+    }
+  }
+  function redraw() {
+    if (!request && shown && !document.hidden) request = requestAnimationFrame(paint);
+  }
+  function resize() {
+    const r = mount.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    width = r.width;
+    height = r.height;
+    renderer.setSize(width, height, false);
+    const ratio = width / height;
+    const vertical = mode === 'top' ? 10.35 : 9.03;
+    const horizontal = mode === 'top' ? 10.6 : 13.3;
+    const half = Math.max(vertical, horizontal / ratio) / 2;
+    Object.assign(camera, { top: half, bottom: -half, left: -half * ratio, right: half * ratio });
+    camera.updateProjectionMatrix();
+    redraw();
+  }
+  function reset() {
+    control.target.copy(center);
+    camera.up.set(0, 1, 0);
+    camera.position
+      .copy(center)
+      .add(mode === 'top' ? new T.Vector3(0, 26, 0.002) : new T.Vector3(10.5, 16.4, 16.5));
+    if (mode === 'top') camera.up.set(0, 0, -1);
+    camera.lookAt(center);
+    camera.zoom = 1;
+    control.enableRotate = mode !== 'top';
+    // OrbitControls uses a Y-up polar frame. Keep the north edge of the drawing
+    // at the top by using a tiny +Z offset for the overhead view.
+    camera.up.set(0, 1, 0);
+    control.update();
+    camera.updateProjectionMatrix();
+    resize();
+  }
+  function select(id) {
+    activeId = id;
+    if (selectedSurface) {
+      scene.remove(selectedSurface, outline);
+      selectedSurface.geometry.dispose();
+      outline.geometry.dispose();
+      outline.material.dispose();
+    }
+    const points = rooms.find((r) => r.id === id)?.polygon || footprint;
+    selectedSurface = horizontalSurface(points, 0.031, material);
+    selectedSurface.renderOrder = 1;
+    const xyz = points.map(([x, z]) => new T.Vector3(x, 0.044, z));
+    outline = new T.LineLoop(
+      new T.BufferGeometry().setFromPoints(xyz),
+      new T.LineBasicMaterial({ color: 0x819bd2, transparent: true, opacity: 0.7 }),
+    );
+    scene.add(selectedSurface, outline);
+    redraw();
+  }
+  control.addEventListener('change', redraw);
+  const ray = new T.Raycaster(),
+    hitPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  let down = null,
+    touchedMultiple = false;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (down) {
+      touchedMultiple = true;
+      return;
+    }
+    down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    touchedMultiple = false;
+  });
+  canvas.addEventListener('pointercancel', () => {
+    down = null;
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (down && down.id === e.pointerId && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 5)
+      down.moved = true;
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!down || down.id !== e.pointerId) return;
+    const click =
+      !down.moved &&
+      !touchedMultiple &&
+      Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 &&
+      e.button === 0;
+    down = null;
+    if (!click) return;
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(
+      new T.Vector2((2 * (e.clientX - r.left)) / r.width - 1, 1 - (2 * (e.clientY - r.top)) / r.height),
+      camera,
+    );
+    const candidates = apartment.root.children.filter((x) => x.visible);
+    const hit = ray.intersectObjects(candidates, true).find((h) => {
+      for (let obj = h.object; obj; obj = obj.parent) if (!obj.visible) return false;
+      return true;
+    });
+    const point = hit?.point || ray.ray.intersectPlane(hitPlane, new T.Vector3());
+    const room = point && roomAt(point.x, point.z);
+    if (room) onRoom(room.id);
+  });
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    shown = false;
+    onLoss();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) redraw();
+  });
+  new ResizeObserver(resize).observe(mount);
+  reset();
+  select(activeId);
+  return {
+    select,
+    reset,
+    setLabels(v) {
+      showAll = v;
+      redraw();
+    },
+    setPins(v) {
+      showDevices = v;
+      redraw();
+    },
+    setMode(v) {
+      shown = v === 'iso' || v === 'top';
+      if (shown) {
+        mode = v;
+        reset();
+      } else labels.forEach((el) => (el.hidden = true));
+    },
+    setFull(v) {
+      apartment.setFull(v);
+      renderer.shadowMap.needsUpdate = true;
+      redraw();
+    },
+    zoom(factor) {
+      camera.zoom = T.MathUtils.clamp(camera.zoom * factor, control.minZoom, control.maxZoom);
+      camera.updateProjectionMatrix();
+      redraw();
+    },
+    update(devices) {
+      apartment.update(devices);
+      renderer.shadowMap.needsUpdate = true;
+      for (const device of devices) {
+        if (!anchors[device.id]) continue;
+        let pin = devicePins.get(device.id);
+        if (!pin) {
+          const el = document.createElement('button');
+          el.className = 'device-pin';
+          el.type = 'button';
+          el.hidden = true;
+          el.innerHTML = icon(device.kind);
+          el.setAttribute('aria-label', '定位' + device.name);
+          el.addEventListener('click', () => onDevice(device.id));
+          labelLayer.append(el);
+          pin = { el, device };
+          devicePins.set(device.id, pin);
+        }
+        pin.device = device;
+        pin.el.classList.toggle('on', device.online && !!device.on);
+        pin.el.title =
+          device.name +
+          ' · ' +
+          (!device.online
+            ? '离线'
+            : device.kind === 'sensor'
+              ? (device.value ?? '—') + device.unit
+              : device.on
+                ? '已开启'
+                : '已关闭');
+      }
+      redraw();
+    },
+  };
+}

@@ -1,0 +1,225 @@
+"""Run the local A1 household panel with Python 3.10+."""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+import webbrowser
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from urllib.request import urlopen
+
+from home import SCENES, Assistant, ControlError, Demo, Household
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / "web"
+PROJECT_ID = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
+VERSION = "0.2.0"
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "JulongPanel/0.1"
+
+    def __init__(self, *args, home, public_origin, **kwargs):
+        self.home = home
+        self.public_origin = public_origin
+        super().__init__(*args, **kwargs)
+
+    def respond(self, status, data, media="application/json; charset=utf-8"):
+        payload = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", media)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header(
+            "Cache-Control", "no-store" if media.startswith("application/json") else "no-cache"
+        )
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'sha256-"
+            + IMPORT_HASH
+            + "'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        )
+        self.end_headers()
+        try:
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def request_origin(self):
+        host = self.headers.get("Host", "")
+        port = self.server.server_port
+        if host in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            return "http://" + host
+        if self.public_origin and "https://" + host == self.public_origin:
+            return self.public_origin
+        return None
+
+    def do_GET(self):
+        if self.request_origin() is None:
+            return self.respond(403, {"error": "访问地址未获允许"})
+        path = unquote(urlsplit(self.path).path)
+        if path == "/api/info":
+            return self.respond(
+                200,
+                {
+                    "app": "julong-a1",
+                    "project": PROJECT_ID,
+                    "version": VERSION,
+                    "mode": self.home.adapter.mode,
+                    "public_origin": self.public_origin,
+                },
+            )
+        if path == "/api/home":
+            return self.respond(200, self.home.snapshot())
+        if path == "/floorplan.png":
+            file = ROOT / "聚龙湾-A1-边户.png"
+        else:
+            file = (WEB / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
+            if not file.is_relative_to(WEB):
+                return self.respond(404, {"error": "文件不存在"})
+        if file.suffix not in MIME or not file.is_file():
+            return self.respond(404, {"error": "文件不存在"})
+        return self.respond(200, file.read_bytes(), MIME[file.suffix])
+
+    def do_POST(self):
+        expected = self.request_origin()
+        origin = self.headers.get("Origin")
+        local_client = expected is not None and expected != self.public_origin
+        if (
+            expected is None
+            or (origin != expected and not (local_client and origin is None))
+            or self.headers.get("X-Home-Panel") != "1"
+        ):
+            return self.respond(403, {"error": "请从当前家庭面板执行操作"})
+        if self.headers.get_content_type() != "application/json":
+            return self.respond(415, {"error": "需要 JSON 格式"})
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 2048:
+                raise ValueError()
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise TypeError()
+            if self.path == "/api/command":
+                if not isinstance(data.get("id"), str) or not isinstance(data.get("action"), str):
+                    raise ValueError()
+                steps = [[data["id"], data["action"], data.get("value")]]
+            elif self.path == "/api/scene":
+                scene = next((s for s in SCENES if s["id"] == data.get("id")), None)
+                if not scene:
+                    raise ControlError("未知场景")
+                steps = scene["steps"]
+            else:
+                return self.respond(404, {"error": "接口不存在"})
+            return self.respond(200, {"receipts": self.home.run(steps)})
+        except ControlError as exc:
+            return self.respond(409, {"error": str(exc)})
+        except (ValueError, TypeError, UnicodeDecodeError):
+            return self.respond(400, {"error": "操作参数有误"})
+
+    def log_message(self, fmt, *args):
+        if len(args) > 1 and str(args[1]).startswith(("4", "5")):
+            super().log_message(fmt, *args)
+
+
+# Only the exact import map in the shipped HTML may execute inline.
+IMPORT_MAP = re.search(
+    r'<script type="importmap">(.*?)</script>',
+    (WEB / "index.html").read_text(encoding="utf-8"),
+    re.DOTALL,
+)
+IMPORT_HASH = base64.b64encode(hashlib.sha256(IMPORT_MAP[1].encode()).digest()).decode()
+
+
+def https_origin(value):
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+        or parsed.path not in ("", "/") or parsed.query or parsed.fragment
+        or any(char.isspace() for char in value)
+    ):
+        raise ValueError("请填写 HTTPS 站点根地址")
+    host = parsed.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    if parsed.port is not None and parsed.port != 443:
+        host += f":{parsed.port}"
+    return "https://" + host
+
+
+def make_server(port, adapter, public_origin=None):
+    if public_origin is not None:
+        if adapter.mode != "demo":
+            raise ValueError("公网入口仅支持演示家庭")
+        public_origin = https_origin(public_origin)
+    handler = partial(Handler, home=Household(adapter), public_origin=public_origin)
+    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+
+def main():
+    cli = argparse.ArgumentParser(description="聚龙湾 A1 家庭控制台")
+    cli.add_argument("--port", type=int, default=8765)
+    cli.add_argument("--open", action="store_true", help="在默认浏览器打开控制台")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true", help="使用已配置的小米 / HA 家庭")
+    mode.add_argument("--public-demo-origin", metavar="HTTPS_ORIGIN", type=https_origin,
+                      help="通过指定 HTTPS 入口发布独立演示家庭")
+    args = cli.parse_args()
+    try:
+        if args.live:
+            path = Path(os.environ.get("JULONG_HA_MAP", ROOT / "local" / "entities.json"))
+            adapter = Assistant(
+                os.environ.get("JULONG_HA_URL", ""),
+                os.environ.get("JULONG_HA_TOKEN", ""),
+                json.loads(path.read_text(encoding="utf-8-sig")),
+            )
+        else:
+            database = "public-demo.sqlite3" if args.public_demo_origin else "demo.sqlite3"
+            adapter = Demo(ROOT / "local" / database)
+    except (ValueError, OSError, sqlite3.Error):
+        print("配置读取失败，请核对 README 和本地配置。", file=sys.stderr)
+        return 2
+    url = f"http://127.0.0.1:{args.port}"
+    try:
+        server = make_server(args.port, adapter, args.public_demo_origin)
+    except OSError:
+        try:
+            with urlopen(url + "/api/info", timeout=1) as res:
+                info = json.load(res)
+            if (args.open and info.get("project") == PROJECT_ID and info.get("mode") == adapter.mode
+                    and info.get("public_origin") == args.public_demo_origin):
+                webbrowser.open(url)
+                return 0
+        except (OSError, ValueError):
+            pass
+        print("端口已被占用，可用 --port 指定另一端口。", file=sys.stderr)
+        return 1
+    print(f"聚龙湾 A1  v{VERSION}  {url}  [{adapter.mode}]  Ctrl+C 停止", flush=True)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

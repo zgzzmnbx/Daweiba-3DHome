@@ -1,0 +1,19 @@
+{
+	admin 127.0.0.1:28765
+	default_sni 118.196.107.182
+	auto_https off
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://118.196.107.182:1286 {
+	tls /etc/daweiba-automation/public-chain.pem /etc/daweiba-automation/public-key.pem
+	encode gzip
+	reverse_proxy 100.89.168.97:18765 {
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 15s
+		}
+	}
+}

@@ -1,0 +1,22 @@
+[Unit]
+Description=Julongwan public demo HTTPS reverse proxy
+Wants=network-online.target tailscaled.service
+After=network-online.target tailscaled.service
+
+[Service]
+User=caddy
+Group=caddy
+StateDirectory=julong-public
+Environment=XDG_DATA_HOME=/var/lib/julong-public
+Environment=XDG_CONFIG_HOME=/var/lib/julong-public
+ExecStart=/usr/bin/caddy run --config /etc/julong-public/Caddyfile --adapter caddyfile
+ExecReload=/usr/bin/caddy reload --address 127.0.0.1:28765 --config /etc/julong-public/Caddyfile --adapter caddyfile --force
+Restart=on-failure
+RestartSec=3s
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

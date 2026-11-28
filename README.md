@@ -1,0 +1,80 @@
+# 聚龙湾 · 智能家居控制台
+
+v0.2.0　｜　聚龙湾 A1 镜像边户三维白模与小米设备控制面板。按实户俯视，入户在右上，客厅和阳台在右，主卧在左。
+
+## 公网演示
+
+手机或电脑浏览器直接打开，无需密码或安装软件。[打开聚龙湾 3D 沙盘](https://118.196.107.182:1286/)
+
+公网访客共享一套模拟设备，状态保存在 4070 的 `local/public-demo.sqlite3`。本机演示另用 `local/demo.sqlite3`。真实米家由本机 `--live` 实例单独接入。
+
+火山云 Caddy 监听 `1286/TCP`，经 Tailscale 连接 4070 的 `18765/TCP`，再转发到同端口的本机演示服务。使用时 4070 需要开机、联网。Windows 计划任务 `Julongwan-Public-Demo` 和云端 `julong-public.service` 均已设置开机启动。现有 IP 证书续期后由独立钩子重新加载。
+
+- 暂停公网访问，在火山云执行 `systemctl disable --now julong-public.service`。恢复时执行 `systemctl enable --now julong-public.service`。
+- 恢复 4070 演示服务，在管理员 PowerShell 的项目根目录运行 `powershell.exe -ExecutionPolicy RemoteSigned -File .\ops\public\Install-WindowsDemo.ps1`。仅停用本项目私网转发时执行 `tailscale serve --tcp=18765 off`。
+- 云端网关、服务单元、续期钩子和 Windows 安装脚本保存在 [公网部署配置](ops/public/)。
+
+## 打开控制台
+
+Windows 双击根目录的 **启动聚龙湾控制台.bat**。启动器调用 Python 3，打开本机浏览器。默认地址为 `http://127.0.0.1:8765`，在启动窗口按 Ctrl+C 停止。以下命令也可从项目根目录启动控制台。
+
+```powershell
+py -3 server.py --open
+```
+
+macOS 或 Linux 使用 `python3 server.py --open`。需要 Python 3.10 及以上和可运行现代 JavaScript 的浏览器。Three.js 随项目提供，演示家庭可离线使用，无需安装 npm 或 Python 第三方包。端口已占用时可加 `--port 8766`。网页通过本机服务打开。
+
+## 从沙盘控制房间
+
+1. 打开即进入演示家庭。点沙盘上的房间，或通过右侧房间菜单选择空间。“俯视”和“实户图”均采用家里的左右方向，“原图”展示提供的参考图。工具栏可打开房间标签、完整墙高，或复位镜头。
+2. 打开图钉按钮查看当前房间的设备点位。点图钉会定位到对应控件。调节灯的亮度或窗帘打开比例，观察模型和面板同时更新。
+3. 点“观影”查看目标值，执行后客厅主灯调到 15%，客厅窗帘合拢。其他快捷场景同样显示每台设备的动作和执行结果。在“设备清单”可按房间或名称查找，点“定位”回到控制面板。
+
+演示家庭包含 9 个空间、16 个设备槽位、4 组生活场景。玄关、餐厅和客厅保持开放。客厅窗帘对应相连的阳台外窗。设备位置与数量属于示例。演示状态保存在 `local/demo.sqlite3`。右上角显示当前连接模式。
+
+## 接入自己的小米家庭
+
+先在 Home Assistant 安装小米官方 Xiaomi Home Integration，完成米家账号授权。确认需要接入的设备已出现在 HA，并在开发者工具的“状态”中查到其真实 entity_id。[小米官方安装与配置](https://github.com/XiaoMi/ha_xiaomi_home) · [HA REST API](https://developers.home-assistant.io/docs/api/rest/)
+
+1. 新建 `local/entities.json`。可复制 [实体映射示例](config/entities.example.json)，保留已安装的设备槽位，把示例值换成 HA 中的真实 entity_id。下面是一盏客厅灯的最小配置。
+
+   ```json
+   {"living_light": "light.your_living_room_light"}
+   ```
+
+2. 在 Home Assistant 个人资料页创建长期访问令牌。在项目目录打开 PowerShell，设置 HA 地址，通过隐藏输入读入令牌并启动。下例使用独立端口，方便与演示家庭同时打开。
+
+   ```powershell
+   $env:JULONG_HA_URL = 'http://homeassistant.local:8123'
+   $haSecret = Read-Host 'Home Assistant 令牌' -AsSecureString
+   $env:JULONG_HA_TOKEN = [System.Net.NetworkCredential]::new('', $haSecret).Password
+   py -3 server.py --live --port 8766 --open
+   ```
+
+   默认映射路径为 `local/entities.json`，也可通过 `JULONG_HA_MAP` 指定文件。令牌只由本机服务使用。浏览器通过同源接口读取已绑定实体的状态。窗口关闭后，以上临时环境变量随该 PowerShell 会话释放。
+
+3. 右上角应显示“小米家庭”。先检查单设备的状态，调节一次并核对实物，再执行已核对的场景。未绑定、离线和只读设备按实际情况显示。灯光亮度、窗帘定位和空调设温控件按实体上报的能力开放。空调启动优先选择设备支持的制冷模式。
+
+真实模式每 8 秒同步一次，切回页面或点击同步按钮也会刷新。写操作发送后回读，尚未达到目标值时显示待反馈。场景遇到失败或未确认的动作时停止后续项，保留已完成项。连接恢复后，从当前设备状态继续操作。
+
+## 模型、规划与验证
+
+| 内容 | 入口 |
+| --- | --- |
+| 需求、原图尺寸依据、Astra 白模参考、迭代路线 | [产品总览 PRD](00-docs/00-PRD/01-产品总览PRD.md) |
+| 当前版本范围、验收结果与待现场联调项 | [当前版本计划](00-docs/00-PRD/02-当前版本计划.md) |
+| 户型原件 | [聚龙湾 A1 边户图](聚龙湾-A1-边户.png) |
+| 实户尺寸图 | [左右镜像矢量户型图](00-docs/01-验收/A1-实户镜像.svg) |
+| 米制平面、墙洞、家具布局、设备点位 | [户型数据](web/plan.js) |
+| 白模、材质、接触阴影、窗帘形态 | [三维住宅模型](web/model.js) |
+| 照明、窗帘、空调、插座、传感器与场景适配 | [设备与家庭状态](home.py) |
+
+开间、纵向轮廓和门窗位置按平面图标定。层内墙高暂取 2.70 m，门高暂取 2.10 m。家具、窗台和设备高度待实测。俯视时图面上方朝上。
+
+从项目根目录运行协议回归。
+
+```powershell
+py -m unittest discover -s tests -v
+```
+
+测试使用临时演示数据库和本机模拟 HA 服务。实物联动需要在绑定家庭完成现场验收。Three.js r180、OrbitControls 和 RoundedBoxGeometry 使用 MIT 许可证，授权文本随代码分发。[Three.js 许可证](web/vendor/three/LICENSE)

@@ -1,0 +1,18 @@
+{
+  "living_light": "light.example_living_ceiling",
+  "living_curtain": "cover.example_living_curtain",
+  "living_ac": "climate.example_living_ac",
+  "dining_light": "light.example_dining",
+  "entry_light": "light.example_entry",
+  "kitchen_light": "light.example_kitchen",
+  "bath_light": "light.example_bath",
+  "study_light": "light.example_study",
+  "study_plug": "switch.example_desk",
+  "master_light": "light.example_master",
+  "master_curtain": "cover.example_master_curtain",
+  "master_ac": "climate.example_master_ac",
+  "bedroom_light": "light.example_bedroom",
+  "balcony_light": "light.example_balcony",
+  "balcony_temp": "sensor.example_temperature",
+  "balcony_humidity": "sensor.example_humidity"
+}

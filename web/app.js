@@ -1,0 +1,611 @@
+import { rooms } from './plan.js';
+import { icon, hydrateIcons } from './icons.js';
+import { createViewer } from './viewer.js';
+import { drawings } from './drawings.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (value) =>
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const getRoom = (id) => rooms.find((r) => r.id === id);
+const types = { light: '灯光', cover: '窗帘', climate: '空调', switch: '插座', sensor: '传感器' };
+let data = null,
+  activeRoom = 'living',
+  viewer = null,
+  view = 'iso',
+  labels = false,
+  full = false,
+  pins = false;
+let activePage = 'overview',
+  busy = false,
+  epoch = 0,
+  networkFailed = false,
+  sceneId = '',
+  receipts = null,
+  sceneError = '',
+  timer;
+let pollRunning = false;
+
+hydrateIcons();
+$('today').textContent = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  weekday: 'long',
+}).format(new Date());
+for (const r of rooms) $('room-select').add(new Option(r.name, r.id));
+$('filter-room').add(new Option('全部房间', ''));
+for (const r of rooms) $('filter-room').add(new Option(r.name, r.id));
+const sheets = drawings($('source-plan'), selectRoom);
+
+function notice(text) {
+  clearTimeout(timer);
+  $('toast').textContent = text;
+  timer = setTimeout(() => ($('toast').textContent = ''), 3600);
+}
+function stateText(d) {
+  if (!d.bound) return '未绑定';
+  if (!d.online) return '离线或未知';
+  if (d.kind === 'sensor') return (d.value ?? '—') + (d.unit || '');
+  if (d.kind === 'cover') {
+    const motion = { opening: '正在打开', closing: '正在关闭' };
+    if (motion[d.state]) return motion[d.state];
+    if (typeof d.value === 'number')
+      return d.value === 0 ? '已合拢' : d.value === 100 ? '已全开' : '部分打开';
+    return d.on ? '已打开' : '已合拢';
+  }
+  if (d.kind === 'climate' && d.on)
+    return (
+      {
+        cool: '制冷中',
+        heat: '制热中',
+        fan_only: '送风中',
+        dry: '除湿中',
+        auto: '自动模式',
+        heat_cool: '自动模式',
+      }[d.state] || '已开启'
+    );
+  return d.on ? '已开启' : '已关闭';
+}
+function statusDetail(d) {
+  const show =
+    d.online &&
+    d.value != null &&
+    (d.kind === 'cover' || ((d.kind === 'light' || d.kind === 'climate') && d.on && d.cap.includes('level')));
+  return stateText(d) + (show ? ' · ' + d.value + (d.unit || '') : '');
+}
+function selectRoom(id) {
+  if (!getRoom(id)) return;
+  activeRoom = id;
+  $('room-select').value = id;
+  sheets.select(id);
+  viewer?.select(id);
+  renderRoom();
+}
+function setView(mode) {
+  view = mode;
+  for (const el of document.querySelectorAll('[data-view]'))
+    el.setAttribute('aria-pressed', String(el.dataset.view === mode));
+  const flat = mode === 'plan' || mode === 'source';
+  sheets.show(mode);
+  $('source-plan').hidden = !flat;
+  $('canvas-mount').hidden = flat;
+  $('labels').hidden = flat;
+  for (const el of document.querySelectorAll('.view-tools button')) el.disabled = flat || !viewer;
+  $('gesture-text').textContent = {
+    iso: '拖动旋转 · 滚轮缩放', top: '图面上方朝上 · 滚轮缩放',
+    plan: '点选实户图切换房间', source: '参考原图 · 与实户左右相反',
+  }[mode];
+  viewer?.setMode(mode);
+}
+function fallback() {
+  viewer = null;
+  for (const el of document.querySelectorAll('[data-view]'))
+    if (el.dataset.view === 'iso' || el.dataset.view === 'top') el.disabled = true;
+  $('model-status').hidden = true;
+  setView('plan');
+  $('gesture-text').textContent = '三维不可用 · 点选实户图切换房间';
+}
+async function initViewer() {
+  try {
+    viewer = await createViewer($('canvas-mount'), $('labels'), selectRoom, focusDevice, fallback);
+    $('model-status').hidden = true;
+    viewer.select(activeRoom);
+    viewer.update(data?.devices || []);
+    setView(view);
+  } catch (error) {
+    console.warn('三维视图未能加载', error);
+    fallback();
+  }
+}
+function focusDevice(id) {
+  const card = $('room-devices').querySelector('[data-slot="' + id + '"]');
+  if (!card) return;
+  card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+  card.scrollIntoView({ block: 'nearest' });
+}
+function switchPage(name) {
+  activePage = name;
+  const overview = name === 'overview';
+  $('overview').hidden = !overview;
+  $('inventory').hidden = overview;
+  $('page-title').textContent = overview ? '家庭总览' : '设备清单';
+  for (const el of document.querySelectorAll('[data-page]')) {
+    const on = el.dataset.page === name;
+    el.classList.toggle('current', on);
+    if (on) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  }
+  if (!overview) renderInventory();
+}
+
+function commandButton(d, action, label, content, extra = '') {
+  const disabled = busy || networkFailed || !d.online || !d.cap.includes(action);
+  return (
+    '<button data-device="' +
+    d.id +
+    '" data-action="' +
+    action +
+    '" aria-label="' +
+    esc(label) +
+    '" ' +
+    extra +
+    (disabled ? ' disabled' : '') +
+    '>' +
+    content +
+    '</button>'
+  );
+}
+function deviceCard(d) {
+  let head = '',
+    control = '';
+  if (d.cap.includes('on') || d.cap.includes('off')) {
+    head = commandButton(
+      d,
+      d.on ? 'off' : 'on',
+      d.name + '开关',
+      '',
+      'class="toggle" role="switch" aria-checked="' + !!d.on + '" ',
+    );
+  }
+  if (d.cap.includes('level') && (d.kind === 'light' || d.kind === 'cover')) {
+    const text = d.kind === 'light' ? '亮度' : '打开比例',
+      id = 'level-' + d.id;
+    const known = typeof d.value === 'number',
+      value = known ? d.value : d.min;
+    control =
+      '<div class="range-row"><label for="' +
+      id +
+      '">' +
+      text +
+      '</label><output for="' +
+      id +
+      '">' +
+      (known ? value + '%' : '—') +
+      '</output></div>' +
+      '<input id="' +
+      id +
+      '" type="range" min="' +
+      d.min +
+      '" max="' +
+      d.max +
+      '" step="' +
+      d.step +
+      '" value="' +
+      value +
+      '" data-device="' +
+      d.id +
+      '" aria-label="' +
+      esc(d.name + text) +
+      '" style="--amount:' +
+      ((value - d.min) * 100) / (d.max - d.min) +
+      '%" ' +
+      (busy || networkFailed ? 'disabled' : '') +
+      '>';
+  } else if (d.kind === 'cover' && (d.cap.includes('open') || d.cap.includes('close'))) {
+    head =
+      '<span class="cover-buttons">' +
+      commandButton(d, 'open', d.name + '打开', '打开') +
+      commandButton(d, 'close', d.name + '合拢', '合拢') +
+      '</span>';
+  } else if (d.kind === 'climate' && d.cap.includes('level')) {
+    const unit = esc(d.unit),
+      known = Number.isFinite(d.value);
+    const tempButton = (sign, label) => {
+      const value = known ? Number((d.value + sign * d.step).toFixed(2)) : d.min;
+      const disabled = busy || networkFailed || !d.on || !known || value < d.min || value > d.max;
+      return (
+        '<button data-device="' +
+        d.id +
+        '" data-action="level" data-value="' +
+        value +
+        '" aria-label="' +
+        esc(d.name + label) +
+        '" ' +
+        (disabled ? 'disabled' : '') +
+        '>' +
+        icon(sign > 0 ? 'plus' : 'minus') +
+        '</button>'
+      );
+    };
+    if (known)
+      control =
+        '<div class="temp-row">设定温度<span class="temp-controls">' +
+        tempButton(-1, '降温') +
+        '<b>' +
+        d.value +
+        ' ' +
+        unit +
+        '</b>' +
+        tempButton(1, '升温') +
+        '</span></div>';
+    else
+      control =
+        '<label class="temp-row">设定温度 <input aria-label="' +
+        esc(d.name + '设定温度') +
+        '" data-device="' +
+        d.id +
+        '" type="number" min="' +
+        d.min +
+        '" max="' +
+        d.max +
+        '" step="' +
+        d.step +
+        '" ' +
+        (busy || networkFailed || !d.on ? 'disabled' : '') +
+        '> ' +
+        unit +
+        '</label>';
+  }
+  return (
+    '<article class="device" data-slot="' +
+    d.id +
+    '"><div class="device-top"><span class="device-icon ' +
+    d.kind +
+    '">' +
+    icon(d.kind) +
+    '</span><div class="device-title"><strong>' +
+    esc(d.name) +
+    '</strong><small>' +
+    esc(stateText(d)) +
+    '</small></div>' +
+    head +
+    '</div>' +
+    control +
+    '</article>'
+  );
+}
+function renderRoom() {
+  const room = getRoom(activeRoom);
+  $('room-name').textContent = room.name;
+  $('room-symbol').innerHTML = icon(room.icon);
+  if (!data) return;
+  const devices = data.devices.filter((d) => d.room === activeRoom);
+  $('room-meta').textContent =
+    data.mode === 'live'
+      ? devices.filter((d) => d.bound).length + ' 台已绑定'
+      : '共 ' + devices.length + ' 台设备';
+  const focus = document.activeElement;
+  const keep = focus?.closest('#room-devices')
+    ? {
+        id: focus.dataset.device,
+        action: focus.dataset.action,
+        tag: focus.tagName,
+        value: focus.dataset.value,
+        label: focus.getAttribute('aria-label'),
+      }
+    : null;
+  $('room-devices').innerHTML = devices.map(deviceCard).join('');
+  if (keep) {
+    const next = [...$('room-devices').querySelectorAll('input,button')].find(
+      (el) =>
+        el.dataset.device === keep.id &&
+        el.tagName === keep.tag &&
+        el.getAttribute('aria-label') === keep.label,
+    );
+    if (next && !next.disabled) next.focus({ preventScroll: true });
+  }
+}
+function renderScenes() {
+  $('scene-grid').innerHTML = (data?.scenes || [])
+    .map(
+      (s) =>
+        '<button class="scene-card" data-scene="' +
+        s.id +
+        '" aria-label="查看' +
+        esc(s.name) +
+        '场景"><span class="scene-icon">' +
+        icon(s.icon) +
+        '</span><span class="scene-copy"><strong>' +
+        esc(s.name) +
+        '</strong><small>' +
+        esc(s.note) +
+        '</small></span><span class="scene-go">' +
+        icon('right') +
+        '</span></button>',
+    )
+    .join('');
+}
+function renderInventory() {
+  const query = $('filter-query').value.trim().toLowerCase(),
+    room = $('filter-room').value;
+  const devices = (data?.devices || []).filter(
+    (d) =>
+      (!room || d.room === room) &&
+      [d.name, getRoom(d.room).name, types[d.kind]].some((s) => s.toLowerCase().includes(query)),
+  );
+  $('filter-count').textContent = devices.length + ' 项';
+  $('empty-list').hidden = devices.length > 0;
+  $('inventory-rows').innerHTML = devices
+    .map(
+      (d) =>
+        '<tr><td><div><span class="device-icon ' +
+        d.kind +
+        '">' +
+        icon(d.kind) +
+        '</span>' +
+        esc(d.name) +
+        '</div></td><td>' +
+        getRoom(d.room).name +
+        '</td><td>' +
+        esc(statusDetail(d)) +
+        '</td><td><button class="locate" data-locate="' +
+        d.room +
+        '" aria-label="定位' +
+        esc(d.name) +
+        '">' +
+        icon('pin') +
+        '定位</button></td></tr>',
+    )
+    .join('');
+}
+
+function showConnection() {
+  sceneId = '';
+  $('dialog-title').textContent = '家庭连接';
+  const live = data?.mode === 'live';
+  $('dialog-body').innerHTML = !data
+    ? '<p>尚未取得家庭数据，请稍后再同步。</p>'
+    : live
+      ? '<p>当前使用 Home Assistant 接入的小米家庭。已绑定 ' +
+        data.devices.filter((d) => d.bound).length +
+        ' 台设备，当前在线 ' +
+        data.devices.filter((d) => d.online).length +
+        ' 台。</p><p>设备映射由服务端配置。面板每 8 秒同步一次，也可以手动同步。</p>'
+      : '<p>这里控制的是演示设备。打开同一入口的访客共享灯光、窗帘和场景状态。</p><p>接入自家设备时，可按项目 README 在本机配置 Home Assistant 的小米集成。</p>';
+  if (networkFailed || data?.error) {
+    const p = document.createElement('p');
+    p.className = 'err';
+    p.textContent = data?.error || '控制台连接中断';
+    $('dialog-body').append(p);
+  }
+  $('dialog-actions').innerHTML = '<button class="primary" data-dialog-action="refresh">同步状态</button>';
+  if (!$('details').open) $('details').showModal();
+}
+function actionText(d, action, value) {
+  if (action === 'level')
+    return (
+      (d.kind === 'light' ? '亮度 ' : d.kind === 'cover' ? '打开比例 ' : '设定温度 ') +
+      value +
+      (d.unit || (d.kind === 'climate' ? '' : '%'))
+    );
+  return { on: '开启', off: '关闭', open: '打开', close: '合拢' }[action];
+}
+function renderSceneDialog() {
+  const s = data.scenes.find((s) => s.id === sceneId);
+  if (!s) return;
+  $('dialog-title').textContent = s.name + '场景';
+  let available = !networkFailed && data.connected;
+  const rows = s.steps
+    .map(([id, action, value], index) => {
+      const d = data.devices.find((d) => d.id === id),
+        r = receipts?.[index];
+      const ok =
+        d?.online && d.cap.includes(action) && (action !== 'level' || (value >= d.min && value <= d.max));
+      if (!ok) available = false;
+      const info = r
+        ? r.message
+        : !ok
+          ? !d?.bound
+            ? '尚未绑定'
+            : !d.online
+              ? '设备离线'
+              : '能力不匹配'
+          : '';
+      return (
+        '<li><b>' +
+        esc(d.name) +
+        '</b><span>' +
+        esc(actionText(d, action, value)) +
+        (info ? '<small class="receipt ' + (r ? r.status : 'failed') + '">' + esc(info) + '</small>' : '') +
+        '</span></li>'
+      );
+    })
+    .join('');
+  $('dialog-body').innerHTML =
+    '<p>' +
+    esc(s.note) +
+    '</p><ul class="scene-steps">' +
+    rows +
+    '</ul>' +
+    (sceneError ? '<p class="err">' + esc(sceneError) + '</p>' : '');
+  $('dialog-actions').innerHTML =
+    '<button class="secondary" data-dialog-action="close">' +
+    (receipts ? '完成' : '关闭') +
+    '</button>' +
+    (receipts
+      ? ''
+      : '<button class="primary" data-dialog-action="run" ' +
+        (busy || !available ? 'disabled' : '') +
+        '>' +
+        icon('play') +
+        (busy ? '执行中…' : '执行场景') +
+        '</button>');
+  if (!$('details').open) $('details').showModal();
+}
+function paintConnectivity() {
+  const ok = !networkFailed && !!data?.connected;
+  $('connection').classList.toggle('disconnected', !ok);
+  $('connection').dataset.mode = data?.mode || '';
+  $('mode-name').textContent = networkFailed
+    ? '连接中断'
+    : data?.mode === 'live'
+      ? '小米家庭'
+      : data
+        ? '演示家庭'
+        : '连接中';
+  const error = networkFailed ? '控制台连接中断，正在重试。' : data?.error || '';
+  $('connection-error').hidden = !error;
+  $('connection-error').textContent = error;
+  const t = data ? new Date(data.synced * 1000).toLocaleTimeString('zh-CN', { hour12: false }) : '';
+  $('sync-text').textContent = ok ? '已同步 ' + t : networkFailed ? '等待重新连接' : '等待家庭连接';
+  $('sync-text').parentElement.classList.toggle('off', !ok);
+}
+async function sync(force = false) {
+  if (!force && (busy || pollRunning || document.hidden)) return;
+  const seq = ++epoch;
+  pollRunning = true;
+  try {
+    const res = await fetch('/api/home', { cache: 'no-store' });
+    if (!res.ok) throw Error();
+    const next = await res.json();
+    if (seq !== epoch) return;
+    const changed = networkFailed || JSON.stringify(data?.devices) !== JSON.stringify(next.devices);
+    const first = !data;
+    data = next;
+    networkFailed = false;
+    if (first) renderScenes();
+    if (changed || force) {
+      $('metric-device-label').textContent = data.mode === 'live' ? '已绑定' : '设备';
+      $('metric-devices').textContent = data.devices.filter((d) => d.bound).length;
+      $('metric-on').textContent = data.connected
+        ? data.devices.filter((d) => d.online && d.on === true && d.kind !== 'cover').length
+        : '—';
+      $('metric-on').parentElement.title = '已开启的灯光、空调和插座';
+      renderRoom();
+      viewer?.update(data.devices);
+      if (activePage === 'devices') renderInventory();
+      if (sceneId && $('details').open && !busy) renderSceneDialog();
+    }
+  } catch {
+    if (seq !== epoch) return;
+    networkFailed = true;
+    $('metric-on').textContent = '—';
+    renderRoom();
+    if (sceneId && $('details').open) renderSceneDialog();
+  } finally {
+    if (seq === epoch) {
+      pollRunning = false;
+      paintConnectivity();
+    }
+  }
+}
+async function dispatch(path, payload) {
+  if (busy || networkFailed || !data?.connected) return;
+  busy = true;
+  epoch++;
+  pollRunning = false;
+  renderRoom();
+  if (sceneId && $('details').open) renderSceneDialog();
+  try {
+    const res = await fetch('/api/' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Home-Panel': '1' },
+      body: JSON.stringify(payload),
+    });
+    const result = await res.json();
+    if (!res.ok) throw Error(result.error || '操作失败');
+    if (path === 'scene') {
+      receipts = result.receipts;
+      const ok = receipts.filter((r) => r.status === 'confirmed').length;
+      notice('场景已确认 ' + ok + ' / ' + receipts.length + ' 项');
+    } else notice(result.receipts[0].message);
+  } catch (error) {
+    const message = error instanceof TypeError ? '连接中断，请同步后核对设备状态' : error.message;
+    notice(message);
+    if (path === 'scene') sceneError = message;
+  } finally {
+    busy = false;
+    await sync(true);
+    renderRoom();
+    if (sceneId && $('details').open) renderSceneDialog();
+  }
+}
+
+$('room-select').addEventListener('change', (e) => selectRoom(e.target.value));
+$('filter-room').addEventListener('change', renderInventory);
+$('filter-query').addEventListener('input', renderInventory);
+$('room-devices').addEventListener('input', (e) => {
+  if (e.target.type !== 'range') return;
+  const el = e.target;
+  el.style.setProperty('--amount', ((+el.value - el.min) * 100) / (el.max - el.min) + '%');
+  el.closest('.device').querySelector('output').textContent = el.value + '%';
+});
+$('room-devices').addEventListener('change', (e) => {
+  const el = e.target;
+  if (!el.matches('input[data-device]') || !el.value || !el.validity.valid) return;
+  dispatch('command', { id: el.dataset.device, action: 'level', value: Number(el.value) });
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.page) switchPage(b.dataset.page);
+  else if (b.dataset.view) setView(b.dataset.view);
+  else if (b.dataset.locate) {
+    switchPage('overview');
+    selectRoom(b.dataset.locate);
+    $('room-select').focus({ preventScroll: true });
+    $('room-panel-title').scrollIntoView({ block: 'nearest' });
+  } else if (b.dataset.device)
+    dispatch('command', {
+      id: b.dataset.device,
+      action: b.dataset.action,
+      value: b.hasAttribute('data-value') ? Number(b.dataset.value) : null,
+    });
+  else if (b.dataset.scene && !busy) {
+    sceneId = b.dataset.scene;
+    receipts = null;
+    sceneError = '';
+    renderSceneDialog();
+  } else if (b.dataset.dialogAction === 'close') $('details').close();
+  else if (b.dataset.dialogAction === 'refresh') {
+    sync(true).then(() => {
+      if ($('details').open && !sceneId) showConnection();
+    });
+  } else if (b.dataset.dialogAction === 'run' && sceneId) dispatch('scene', { id: sceneId });
+  else if (b.id === 'connection') showConnection();
+  else if (b.id === 'refresh')
+    sync(true).then(() =>
+      notice(networkFailed || !data?.connected ? '未能同步，请检查连接' : '设备状态已同步'),
+    );
+  else if (b.id === 'zoom-in') viewer?.zoom(1.18);
+  else if (b.id === 'zoom-out') viewer?.zoom(1 / 1.18);
+  else if (b.id === 'reset-view') viewer?.reset();
+  else if (b.id === 'hotspots-button') {
+    pins = !pins;
+    b.setAttribute('aria-pressed', String(pins));
+    viewer?.setPins(pins);
+  } else if (b.id === 'height-button') {
+    full = !full;
+    b.setAttribute('aria-pressed', String(full));
+    viewer?.setFull(full);
+  } else if (b.id === 'labels-button') {
+    labels = !labels;
+    b.setAttribute('aria-pressed', String(labels));
+    viewer?.setLabels(labels);
+  }
+});
+$('details').addEventListener('close', () => {
+  sceneId = '';
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) sync();
+});
+selectRoom(activeRoom);
+setView('iso');
+sync(true);
+initViewer();
+setInterval(() => sync(), 8000);
