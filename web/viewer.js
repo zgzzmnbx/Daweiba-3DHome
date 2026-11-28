@@ -297,6 +297,18 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     select,
     reset,
     focusRoom,
+    azimuth: () => control.getAzimuthalAngle(),
+    rotateTo(angle) {
+      stopTravel();
+      const target = control.target;
+      const radius = Math.hypot(camera.position.x - target.x, camera.position.z - target.z);
+      camera.position.x = target.x + radius * Math.sin(angle);
+      camera.position.z = target.z + radius * Math.cos(angle);
+      control.update();
+      // Paint in this animation frame so input stops the camera at the last visible bearing.
+      cancelAnimationFrame(request);
+      paint();
+    },
     setFinish(style, night = false) {
       apartment.setFinish(style);
       apartment.setNight(night);

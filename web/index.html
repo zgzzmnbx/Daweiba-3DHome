@@ -120,15 +120,22 @@
           <div class="tools-region">
             <button id="tools-toggle" class="float-card icon-btn" aria-label="沙盘工具" title="沙盘工具" aria-expanded="false" aria-controls="view-tools"><i data-icon="orbit"></i></button>
             <div id="view-tools" class="view-tools float-card" role="group" aria-label="沙盘工具">
-              <button id="zoom-out" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
-              <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
-              <button id="reset-view" title="复位视角" aria-label="复位视角"><i data-icon="frame"></i></button>
-              <span class="divider"></span>
-              <button id="height-button" title="完整墙高" aria-label="完整墙高" aria-pressed="false"><i data-icon="layers"></i></button>
-              <button id="hotspots-button" title="当前房间设备点位" aria-label="当前房间设备点位" aria-pressed="false"><i data-icon="pin"></i></button>
-              <button id="labels-button" title="显示全部房间标签" aria-label="显示全部房间标签" aria-pressed="false"><i data-icon="tag"></i></button>
-              <span class="divider"></span>
-              <button id="clean-enter" title="净览沙盘" aria-label="净览沙盘"><i data-icon="expand"></i></button>
+              <div id="turntable-controls" class="tool-row" role="group" aria-label="定角旋转" hidden>
+                <button data-turn="-1" title="向左旋转 45°" aria-label="向左旋转45度"><i data-icon="right"></i></button>
+                <button id="auto-turn" aria-label="自动巡转" aria-pressed="false" title="静置 8 秒后每档旋转 45°"><i data-icon="orbit"></i>自动巡转 <span>45°</span></button>
+                <button data-turn="1" title="向右旋转 45°" aria-label="向右旋转45度"><i data-icon="right"></i></button>
+              </div>
+              <div class="tool-row">
+                <button id="zoom-out" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
+                <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
+                <button id="reset-view" title="复位视角" aria-label="复位视角"><i data-icon="frame"></i></button>
+                <span class="divider"></span>
+                <button id="height-button" title="完整墙高" aria-label="完整墙高" aria-pressed="false"><i data-icon="layers"></i></button>
+                <button id="hotspots-button" title="当前房间设备点位" aria-label="当前房间设备点位" aria-pressed="false"><i data-icon="pin"></i></button>
+                <button id="labels-button" title="显示全部房间标签" aria-label="显示全部房间标签" aria-pressed="false"><i data-icon="tag"></i></button>
+                <span class="divider"></span>
+                <button id="clean-enter" title="净览沙盘" aria-label="净览沙盘"><i data-icon="expand"></i></button>
+              </div>
             </div>
           </div>
         </div>

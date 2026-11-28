@@ -2,6 +2,7 @@ import { rooms } from './plan.js';
 import { icon, hydrateIcons } from './icons.js';
 import { createViewer } from './viewer.js';
 import { drawings } from './drawings.js';
+import { createTurntable } from './turntable.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -43,6 +44,30 @@ function readChoice(param, key, choices) {
 }
 let finish = readChoice('style', finishKey, ['clay', 'studio']);
 let time = readChoice('time', timeKey, ['day', 'night']);
+
+const turnKey = 'julong.sandbox.autoTurn';
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const pointersDown = new Set();
+const textEditor = 'input[type="search"], input[type="text"], input[type="number"], textarea, [contenteditable="true"]';
+let turnChoice = null;
+try { turnChoice = localStorage.getItem(turnKey); } catch { /* Use the system preference. */ }
+function autoTurnEnabled() {
+  if (turnChoice === 'on' || turnChoice === 'off') return turnChoice === 'on';
+  return !reducedMotion.matches;
+}
+const turntable = createTurntable({
+  readAngle: () => viewer.azimuth(),
+  setAngle: angle => viewer.rotateTo(angle),
+  available: () => viewer && view === 'iso' && !document.hidden && !pointersDown.size &&
+    !$('details').open && !document.activeElement?.matches(textEditor),
+  automatic: autoTurnEnabled,
+  reducedMotion: () => reducedMotion.matches,
+});
+function refreshTurnControl() {
+  $('auto-turn').setAttribute('aria-pressed', String(autoTurnEnabled()));
+  turntable.activity();
+}
+reducedMotion.addEventListener('change', refreshTurnControl);
 
 function rememberAppearance(key, value) {
   const url = new URL(location.href);
@@ -145,11 +170,13 @@ function setView(mode) {
   $('focus-room').disabled = !viewer;
   $('workspace').classList.toggle('flat', flat);
   for (const el of document.querySelectorAll('.view-tools button:not(#clean-enter)')) el.disabled = flat || !viewer;
+  $('turntable-controls').hidden = mode !== 'iso' || !viewer;
   $('gesture-text').textContent = {
     iso: '拖动旋转 · 滚轮缩放', top: '图面上方朝上 · 滚轮缩放',
     plan: '点选实户图切换房间', source: '参考原图 · 与实户左右相反',
   }[mode];
   viewer?.setMode(mode);
+  refreshTurnControl();
 }
 function fallback() {
   viewer = null;
@@ -621,7 +648,40 @@ $('room-devices').addEventListener('change', (e) => {
   if (!el.matches('input[data-device]') || !el.value || !el.validity.valid) return;
   dispatch('command', { id: el.dataset.device, action: 'level', value: Number(el.value) });
 });
+// Watch the whole workspace: hovering a card, holding a touch, or editing a field takes priority.
+const captureInput = { capture: true, passive: true };
+function isStepButton(event) {
+  return !!event.target.closest?.('[data-turn]');
+}
+window.addEventListener('pointerdown', e => {
+  pointersDown.add(e.pointerId);
+  turntable.activity(isStepButton(e));
+}, captureInput);
+window.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' && !e.buttons) pointersDown.delete(e.pointerId);
+  turntable.activity(true);
+}, captureInput);
+for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, e => {
+  pointersDown.delete(e.pointerId);
+  turntable.activity(true);
+}, captureInput);
+window.addEventListener('wheel', () => turntable.activity(), captureInput);
+for (const name of ['keydown', 'keyup']) window.addEventListener(name, e => {
+  turntable.activity(isStepButton(e));
+}, captureInput);
+for (const name of ['focusin', 'focusout']) document.addEventListener(name, e => {
+  if (e.target.matches(textEditor)) queueMicrotask(() => turntable.activity());
+});
+new MutationObserver(() => turntable.activity()).observe($('details'), { attributes: true, attributeFilter: ['open'] });
+function resumeAfterBlur() {
+  pointersDown.clear();
+  turntable.activity();
+}
+window.addEventListener('blur', resumeAfterBlur);
+document.addEventListener('visibilitychange', resumeAfterBlur);
+
 document.addEventListener('click', (e) => {
+  turntable.activity(isStepButton(e));
   if (!e.target.closest('.directory') && !$('directory-card').hidden) setDirectory(false);
   if (!e.target.closest('.tools-region') && $('tools-toggle').getAttribute('aria-expanded') === 'true') setTools(false);
   const b = e.target.closest('button');
@@ -673,7 +733,12 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'zoom-in') viewer?.zoom(1.18);
   else if (b.id === 'zoom-out') viewer?.zoom(1 / 1.18);
   else if (b.id === 'reset-view') viewer?.reset();
-  else if (b.id === 'hotspots-button') {
+  else if (b.dataset.turn) turntable.step(Number(b.dataset.turn));
+  else if (b.id === 'auto-turn') {
+    turnChoice = autoTurnEnabled() ? 'off' : 'on';
+    try { localStorage.setItem(turnKey, turnChoice); } catch { /* Keep the choice for this visit. */ }
+    refreshTurnControl();
+  } else if (b.id === 'hotspots-button') {
     pins = !pins;
     b.setAttribute('aria-pressed', String(pins));
     viewer?.setPins(pins);
