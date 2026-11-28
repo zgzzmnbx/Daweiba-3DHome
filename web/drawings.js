@@ -107,7 +107,7 @@ export function drawings(container, onRoom) {
   const source = element(container, 'svg', {
     'data-sheet': 'source', viewBox: '0 0 640 592', 'aria-label': 'A1 参考原图，与实户左右相反',
   });
-  element(source, 'image', { href: '/floorplan.png', width: 640, height: 592 });
+  const referenceImage = element(source, 'image', { width: 640, height: 592 });
   const [x0, z0] = calibration.origin, [x1, z1] = calibration.end, [w, d] = calibration.size;
   const shapes = [];
   for (const [sheet, layout] of [[home, rooms], [source, referencePlan.rooms]]) {
@@ -124,6 +124,9 @@ export function drawings(container, onRoom) {
   }
   return {
     show(view) {
+      if (view === 'source' && !referenceImage.hasAttribute('href')) {
+        referenceImage.setAttribute('href', '/floorplan.png');
+      }
       home.toggleAttribute('hidden', view !== 'plan');
       source.toggleAttribute('hidden', view !== 'source');
     },

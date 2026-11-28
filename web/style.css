@@ -20,6 +20,15 @@
 body {
   margin: 0;
   min-width: 300px;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.page-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
 }
 button,
 input,
@@ -275,10 +284,10 @@ main {
   flex-direction: column;
   min-height: clamp(490px, 61vh, 685px);
   position: relative;
-  background-color: #f4f5f7;
+  background-color: #f2f2e9;
   background-image:
-    radial-gradient(ellipse at 50% 53%, #fff9 15%, transparent 70%),
-    radial-gradient(circle at 1px 1px, #b1baca4a 0.75px, transparent 0.95px);
+    radial-gradient(ellipse at 50% 46%, #fffdf4cb 14%, transparent 76%),
+    radial-gradient(circle at 1px 1px, #9aa9a053 0.7px, transparent 0.95px);
   background-size:
     100% 100%,
     18px 18px;
@@ -378,6 +387,15 @@ main {
 }
 .stage-body canvas:active {
   cursor: grabbing;
+}
+.app-version {
+  flex: none;
+  align-self: flex-start;
+  padding: 2px 12px max(3px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  color: #505e59;
+  font: 11px/1.25 Consolas, ui-monospace, monospace;
+  letter-spacing: 0.025em;
+  pointer-events: none;
 }
 #labels {
   pointer-events: none;

@@ -2,16 +2,16 @@ import { rooms, roomAt, footprint, anchors } from './plan.js';
 import { icon } from './icons.js';
 
 export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) {
-  const [T, { OrbitControls }, { buildApartment, horizontalSurface }] = await Promise.all([
+  const [T, { OrbitControls }, { buildApartment, horizontalSurface }, { createInkPass }] = await Promise.all([
     import('three'),
     import('./vendor/three/OrbitControls.js'),
     import('./model.js'),
+    import('./ink.js'),
   ]);
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0xf5f6f8, 0);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.VSMShadowMap;
+  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -30,25 +30,31 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   control.rotateSpeed = 0.65;
   control.zoomSpeed = 0.8;
   control.touches.TWO = T.TOUCH.DOLLY_ROTATE;
-  const sky = new T.HemisphereLight(0xffffff, 0xd3dbe3, 2.02);
-  const sun = new T.DirectionalLight(0xfffcf6, 1.12);
-  sun.position.set(-3, 14, 4);
+  const sky = new T.HemisphereLight(0xe9f2ff, 0xb5c5d1, 1.55);
+  const sun = new T.DirectionalLight(0xfff2dd, 1.83);
+  sun.position.set(-3.4, 13.8, 10.2);
   sun.target.position.set(4.7, 0, 4.4);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 0.2, far: 34 });
   sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.radius = 4;
-  sun.shadow.blurSamples = 10;
+  sun.shadow.radius = 1.5;
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.012;
-  const fill = new T.DirectionalLight(0xd8e4fa, 0.39);
+  const fill = new T.DirectionalLight(0xbdcfdc, 0.31);
   fill.position.set(9, 6, -7);
   scene.add(sky, sun, sun.target, fill);
-  const apartment = buildApartment();
+  const textures = new T.LoadingManager();
+  const loaded = new Promise((resolve, reject) => {
+    textures.onLoad = resolve;
+    textures.onError = (url) => reject(new Error('沙盘贴图未能加载 ' + url));
+  });
+  const apartment = buildApartment(textures);
+  await loaded;
   scene.add(apartment.root);
+  const ink = createInkPass(renderer, scene, camera, apartment.root, sun.position.clone().sub(sun.target.position).normalize());
   const ground = new T.Mesh(
     new T.PlaneGeometry(160, 160),
-    new T.ShadowMaterial({ opacity: 0.057, depthWrite: false }),
+    new T.ShadowMaterial({ color: 0x576666, opacity: 0.16, depthWrite: false }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.322;
@@ -57,13 +63,14 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   const material = new T.MeshBasicMaterial({
     color: 0x839fe4,
     transparent: true,
-    opacity: 0.115,
+    opacity: 0.085,
     depthWrite: false,
   });
   let selectedSurface,
     outline,
     activeId = 'living',
     showAll = false,
+    fullWalls = false,
     mode = 'iso',
     shown = true,
     request = 0,
@@ -88,6 +95,7 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
     request = 0;
     if (!shown || document.hidden || width < 2 || height < 2) return;
     renderer.render(scene, camera);
+    ink.draw();
     for (const room of rooms) {
       const label = labels.get(room.id),
         selected = room.id === activeId;
@@ -118,10 +126,14 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
     if (!r.width || !r.height) return;
     width = r.width;
     height = r.height;
-    renderer.setSize(width, height, false);
+    // Subpixel ink stays continuous on 1× displays. Cap the total drawing
+    // area as well as DPR so an ultrawide screen doesn't inflate both passes.
+    const density = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1), Math.sqrt(2400000 / (width * height)));
+    renderer.setDrawingBufferSize(width, height, density);
+    ink.resize(width, height);
     const ratio = width / height;
-    const vertical = mode === 'top' ? 10.35 : 9.03;
-    const horizontal = mode === 'top' ? 10.6 : 13.3;
+    const vertical = mode === 'top' ? 10.35 : fullWalls ? 10.9 : 9.03;
+    const horizontal = mode === 'top' ? 10.6 : fullWalls ? 13.8 : 13.3;
     const half = Math.max(vertical, horizontal / ratio) / 2;
     Object.assign(camera, { top: half, bottom: -half, left: -half * ratio, right: half * ratio });
     camera.updateProjectionMatrix();
@@ -129,12 +141,13 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
   }
   function reset() {
     control.target.copy(center);
+    if (fullWalls && mode === 'iso') control.target.y = 1.12;
     camera.up.set(0, 1, 0);
     camera.position
-      .copy(center)
+      .copy(control.target)
       .add(mode === 'top' ? new T.Vector3(0, 26, 0.002) : new T.Vector3(10.5, 16.4, 16.5));
     if (mode === 'top') camera.up.set(0, 0, -1);
-    camera.lookAt(center);
+    camera.lookAt(control.target);
     camera.zoom = 1;
     control.enableRotate = mode !== 'top';
     // OrbitControls uses a Y-up polar frame. Keep the north edge of the drawing
@@ -236,9 +249,17 @@ export async function createViewer(mount, labelLayer, onRoom, onDevice, onLoss) 
       } else labels.forEach((el) => (el.hidden = true));
     },
     setFull(v) {
+      if (v === fullWalls) return;
+      fullWalls = v;
       apartment.setFull(v);
       renderer.shadowMap.needsUpdate = true;
-      redraw();
+      if (mode === 'iso') {
+        const targetY = v ? 1.12 : center.y;
+        camera.position.y += targetY - control.target.y;
+        control.target.y = targetY;
+        control.update();
+      }
+      resize();
     },
     zoom(factor) {
       camera.zoom = T.MathUtils.clamp(camera.zoom * factor, control.minZoom, control.maxZoom);

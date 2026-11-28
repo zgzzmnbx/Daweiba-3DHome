@@ -12,7 +12,7 @@ https://118.196.107.182:1286 {
 	encode gzip
 	reverse_proxy 100.89.168.97:18765 {
 		transport http {
-			dial_timeout 5s
+			dial_timeout 20s
 			response_header_timeout 15s
 		}
 	}

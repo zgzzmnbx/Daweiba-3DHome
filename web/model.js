@@ -13,39 +13,79 @@ const geometries = {
   pot: new T.CylinderGeometry(0.5, 0.36, 1, 20),
 };
 const palette = {
-  chalk: 0xfafaf8,
-  linen: 0xe8e8e4,
-  pillow: 0xf7f6f2,
-  edge: 0xd9ddde,
-  ash: 0xcbd0d2,
-  stone: 0xdce1e1,
-  body: 0xf2f2ed,
-  seam: 0xb9c0c2,
-  metal: 0xb0bdc2,
-  glass: 0xc7e0e8,
-  display: 0x71828c,
-  leaf: 0xa7b7a8,
-  paper: 0xf8f8f4,
-  book: 0xc0cdd4,
-  rug: 0xd7d9d7,
-  inner: 0xa8b4b8,
+  chalk: 0xf7eedc,
+  porcelain: 0xf2f1e7,
+  cut: 0x71827e,
+  linen: 0x82a59b,
+  denim: 0x91a6ba,
+  pillow: 0xf4e6d4,
+  edge: 0xa0aaa3,
+  ash: 0xa57e61,
+  stone: 0xd3d6cc,
+  body: 0xe1c29b,
+  metal: 0x61777b,
+  glass: 0xa1cccd,
+  display: 0x354b55,
+  leaf: 0x669477,
+  shoot: 0xa4b672,
+  jade: 0x437a70,
+  paper: 0xf9f3e2,
+  book: 0xc67c58,
+  rug: 0xf5ece1,
+  inner: 0x7d9798,
 };
+
+// The ramp stores linear irradiance. Nearest filtering keeps the painted
+// bands distinct even on rounded upholstery and foliage.
+const lightBands = new T.DataTexture(new Uint8Array([12, 12, 36, 82, 150, 217, 248, 255]), 8, 1, T.RedFormat);
+lightBands.magFilter = lightBands.minFilter = T.NearestFilter;
+lightBands.needsUpdate = true;
+const paint = (color, map = null) => new T.MeshToonMaterial({ color, map, gradientMap: lightBands });
 const materials = Object.fromEntries(
-  Object.entries(palette).map(([key, color]) => [
-    key,
-    new T.MeshStandardMaterial({
-      color,
-      roughness: key === 'glass' ? 0.32 : 0.87,
-      metalness: key === 'metal' ? 0.15 : 0,
-    }),
-  ]),
+  Object.entries(palette).map(([key, color]) => [key, paint(color)]),
 );
+// These printed marks use apartment-space metres. Instancing, camera zoom
+// and a change from plan to axonometric view preserve their scale on the part.
+function printFinish(key, mark) {
+  const material = materials[key];
+  material.customProgramCacheKey = () => key;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 paperPos;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+       vec4 inkPoint = vec4(transformed, 1.);
+       #ifdef USE_INSTANCING
+         inkPoint = instanceMatrix * inkPoint;
+       #endif
+       paperPos = (modelMatrix * inkPoint).xyz;`,
+    );
+    shader.fragmentShader = 'varying vec3 paperPos;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + mark);
+  };
+}
+printFinish('cut', `
+  float cutPhase = (paperPos.x + paperPos.z) * 8.;
+  float fw = max(fwidth(cutPhase), .001);
+  float hatch = (1.-smoothstep(.06, .06+fw, abs(fract(cutPhase)-.5))) * (1.-smoothstep(.3,.65,fw));
+  diffuseColor.rgb *= 1.-.30*hatch;
+`);
+printFinish('glass', `
+  float panePhase = dot(paperPos, vec3(1.9,-1.37,1.9));
+  float f = fract(panePhase), fw = min(.08, max(fwidth(panePhase), .002));
+  float reflection = smoothstep(.21-fw,.21+fw,f) - smoothstep(.35-fw,.35+fw,f)
+                   + smoothstep(.42-fw,.42+fw,f) - smoothstep(.45-fw,.45+fw,f);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.89,.96,.95), reflection*.47);
+`);
+// BoxGeometry's third material is its upward face. The section fill stops
+// exactly at wall openings and disappears when the full elevation is shown.
+materials.cutWall = [materials.chalk, materials.chalk, materials.cut, materials.chalk, materials.chalk, materials.chalk];
 const radians = T.MathUtils.degToRad;
 const axisY = new T.Vector3(0, 1, 0);
 
 // Store repeated components as instances, including their parent transforms.
 class Parts {
-  constructor() {
+  constructor(finishes = materials) {
+    this.finishes = finishes;
     this.batches = new Map();
     this.frame = new T.Matrix4();
   }
@@ -68,7 +108,7 @@ class Parts {
   finish() {
     const group = new T.Group();
     for (const { type, finish, transforms } of this.batches.values()) {
-      const mesh = new T.InstancedMesh(geometries[type], materials[finish], transforms.length);
+      const mesh = new T.InstancedMesh(geometries[type], this.finishes[finish], transforms.length);
       transforms.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -114,7 +154,7 @@ function slab(points, bottom, depth, color, bevel) {
     curveSegments: 1,
   });
   geometry.rotateX(-Math.PI / 2);
-  const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({ color, roughness: 0.88 }));
+  const mesh = new T.Mesh(geometry, paint(color));
   mesh.position.y = bottom;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -131,68 +171,15 @@ function spans(wall, solid, opening) {
   if (start < wall.b) solid(start, wall.b);
 }
 
-function floorMaterial() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1024;
-  const ctx = canvas.getContext('2d'),
-    s = 102.4;
-  ctx.scale(s, s);
-  ctx.fillStyle = '#efeeea';
-  ctx.fillRect(0, 0, 10, 10);
-  for (const room of rooms) {
-    ctx.save();
-    ctx.beginPath();
-    room.polygon.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z)));
-    ctx.closePath();
-    ctx.clip();
-    const tile = room.floor === 'tile';
-    ctx.fillStyle = tile ? '#eeefed' : '#edede9';
-    ctx.fillRect(0, 0, 10, 10);
-    ctx.lineWidth = 0.009;
-    ctx.strokeStyle = tile ? '#d6d9d6' : '#d8d7d1';
-    for (let row = 0; row < Math.ceil(10 / (tile ? 0.56 : 0.18)); row++) {
-      const h = tile ? 0.56 : 0.18,
-        z = row * h;
-      ctx.beginPath();
-      ctx.moveTo(0, z);
-      ctx.lineTo(10, z);
-      ctx.stroke();
-      for (let x = tile ? 0 : (row % 3) * 0.45 - 1.5; x < 10; x += tile ? 0.56 : 1.45) {
-        ctx.beginPath();
-        ctx.moveTo(x, z);
-        ctx.lineTo(x, z + h);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-  // Bake local contact into the floor, independent of the viewing direction.
-  ctx.fillStyle = 'rgba(67,73,80,.11)';
-  ctx.shadowColor = 'rgba(43,52,63,.48)';
-  ctx.shadowBlur = 11;
-  for (const w of walls)
-    spans(w, (a, b) => {
-      if (w.axis === 'x') ctx.fillRect(a, w.at - w.width * 0.45, b - a, w.width * 0.9);
-      else ctx.fillRect(w.at - w.width * 0.45, a, w.width * 0.9, b - a);
-    });
-  ctx.shadowBlur = 9;
-  ctx.shadowColor = 'rgba(60,62,68,.35)';
-  for (const [, kind, x, z, angle, w, d] of furniture) {
-    if (['rug', 'sink', 'hob'].includes(kind)) continue;
-    ctx.save();
-    ctx.translate(x, z);
-    ctx.rotate(-radians(angle));
-    ctx.fillRect(-w * 0.44, -d * 0.44, w * 0.88, d * 0.88);
-    ctx.restore();
-  }
-  const texture = new T.CanvasTexture(canvas);
-  texture.flipY = false;
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return new T.MeshStandardMaterial({ map: texture, roughness: 0.98 });
+function bakedTexture(loader, name, flipY) {
+  const tex = loader.load(new URL('./assets/' + name, import.meta.url).href);
+  tex.flipY = flipY;
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
 }
 
-function makeWalls(full) {
+export function makeWalls(full) {
   const parts = new Parts();
   for (const w of walls) {
     const height = full ? 2.7 : w.outer ? 0.78 : 0.92;
@@ -214,7 +201,7 @@ function makeWalls(full) {
     spans(
       w,
       (a, b) => {
-        beam(a, b, 0, height, w.width);
+        beam(a, b, 0, height, w.width, full ? 'chalk' : 'cutWall');
         beam(a, b, 0.015, 0.065, w.width + 0.013, 'edge');
       },
       (gap) => {
@@ -261,7 +248,7 @@ function makeWalls(full) {
   return parts.finish();
 }
 
-function furnish(parts, kind, w, d) {
+function furnish(parts, kind, w, d, room) {
   const put = (...args) => parts.part(...args);
   const box = (mat, x, y, z, ww, hh, dd, ...rot) => put('eased', mat, x, y, z, ww, hh, dd, ...rot);
   const soft = (mat, x, y, z, ww, hh, dd, ...rot) => put('cushion', mat, x, y, z, ww, hh, dd, ...rot);
@@ -273,22 +260,28 @@ function furnish(parts, kind, w, d) {
   switch (kind) {
     case 'rug':
       box('rug', 0, 0.014, 0, w, 0.022, d);
-      for (const x of [-w / 2 + 0.04, w / 2 - 0.04]) box('linen', x, 0.027, 0, 0.015, 0.003, d - 0.07);
       break;
     case 'sofa':
     case 'lounge': {
       const count = kind === 'sofa' ? 3 : 1;
       legs(0.17);
       soft('linen', 0, 0.26, 0, w, 0.25, d);
-      soft('pillow', 0, 0.55, -d * 0.4, w - 0.1, 0.52, 0.2, -7);
-      for (const side of [-1, 1]) soft('pillow', side * (w / 2 - 0.075), 0.42, 0.025, 0.15, 0.37, d - 0.07);
+      soft('linen', 0, 0.55, -d * 0.4, w - 0.1, 0.52, 0.2, -7);
+      for (const side of [-1, 1]) soft('linen', side * (w / 2 - 0.075), 0.42, 0.025, 0.15, 0.37, d - 0.07);
       const width = (w - 0.3) / count;
       for (let i = 0; i < count; i++) {
         const x = -w / 2 + 0.15 + (i + 0.5) * width;
-        soft('pillow', x, 0.42, 0.06, width - 0.014, 0.16, d - 0.26);
+        soft(kind === 'sofa' ? 'linen' : 'pillow', x, 0.42, 0.06, width - 0.014, 0.16, d - 0.26);
         soft('linen', x, 0.59, -d * 0.27, width - 0.022, 0.32, 0.16, -10);
       }
-      if (count > 1) soft('book', -w * 0.33, 0.58, -0.06, 0.29, 0.25, 0.13, -16, 4, -13);
+      if (count > 1) {
+        soft('book', -w * 0.33, 0.59, -0.06, 0.31, 0.27, 0.14, -16, 4, -13);
+        soft('paper', w * 0.32, 0.59, -0.06, 0.29, 0.27, 0.14, -12, -5, 11);
+        const throwX = w * 0.18;
+        soft('pillow', throwX, 0.508, d * 0.17, 0.30, 0.018, d * 0.47);
+        soft('pillow', throwX, 0.425, d * 0.39, 0.30, 0.17, 0.035);
+        box('book', throwX, 0.519, d * 0.29, 0.292, 0.004, 0.027);
+      }
       break;
     }
     case 'coffee':
@@ -304,8 +297,15 @@ function furnish(parts, kind, w, d) {
         cylinder('ash', -0.13, h + 0.085, 0.29, 0.12, 0.09);
       }
       if (kind === 'table') {
-        cylinder('ash', 0, h + 0.08, 0, 0.15, 0.09);
-        put('ball', 'leaf', 0, h + 0.19, 0, 0.23, 0.18, 0.24);
+        box('linen', 0, h + 0.04, 0, w * 0.32, 0.009, d * 0.92);
+        for (const side of [-1, 1]) {
+          cylinder('porcelain', side * w * 0.28, h + 0.052, -d * 0.18, 0.19, 0.017);
+          cylinder('porcelain', side * w * 0.28, h + 0.052, d * 0.2, 0.19, 0.017);
+        }
+        put('pot', 'book', 0, h + 0.105, 0.04, 0.13, 0.12, 0.13);
+        cylinder('jade', 0.018, h + 0.23, 0.04, 0.016, 0.19, 0, 0, -11);
+        put('ball', 'shoot', 0.059, h + 0.27, 0.045, 0.065, 0.14, 0.036, 0, 17, -42);
+        put('ball', 'leaf', -0.012, h + 0.235, 0.044, 0.075, 0.11, 0.037, -8, 0, 48);
       }
       if (kind === 'desk' && w > 1) {
         box('metal', 0, h + 0.075, -0.02, 0.24, 0.05, 0.12);
@@ -332,7 +332,7 @@ function furnish(parts, kind, w, d) {
       const h = kind === 'daybed' ? 0.25 : 0.32;
       soft('edge', 0, h / 2, 0, w, h, d);
       soft('paper', 0, h + 0.095, 0, w - 0.035, 0.2, d - 0.04);
-      soft('linen', 0, h + 0.43, -d / 2 + 0.025, w + 0.045, 0.64, 0.105);
+      soft('body', 0, h + 0.43, -d / 2 + 0.025, w + 0.045, 0.64, 0.105);
       const n = w > 1.5 ? 2 : 1;
       for (let i = 0; i < n; i++)
         soft(
@@ -347,18 +347,32 @@ function furnish(parts, kind, w, d) {
           0,
           i === 0 ? 2 : -2,
         );
-      soft('pillow', 0, h + 0.218, d * 0.14, w - 0.04, 0.115, d * 0.65);
-      soft('linen', 0, h + 0.276, d * 0.02, w - 0.045, 0.045, d * 0.12);
-      box('book', 0, h + 0.282, d * 0.34, w - 0.048, 0.018, d * 0.115);
+      const duvet = room === 'bedroom' ? 'denim' : 'linen';
+      soft(duvet, 0, h + 0.218, d * 0.14, w - 0.04, 0.115, d * 0.65);
+      soft('pillow', 0, h + 0.276, -d * 0.10, w - 0.045, 0.045, d * 0.12);
+      box(room === 'master' ? 'book' : 'paper', 0, h + 0.282, d * 0.34, w - 0.048, 0.018, d * 0.12);
+      for (const end of [0.306, 0.374]) box('pillow', 0, h + 0.293, d * end, w - 0.06, 0.003, 0.014);
+      break;
+    }
+    case 'shelf': {
+      for (const x of [-1, 1]) box('body', x * (w / 2 - 0.018), 0.36, 0, 0.036, 0.72, d);
+      box('edge', 0, 0.36, -d * 0.47, w, 0.69, 0.028);
+      for (const y of [0.08, 0.38, 0.71]) box('body', 0, y, 0, w, 0.04, d);
+      for (const y of [0.10, 0.40]) {
+        for (let i = 0; i < 9; i++) {
+          const height = 0.18 + (i % 3) * 0.035;
+          box(['book', 'denim', 'paper', 'jade'][i % 4], -w * 0.41 + i * 0.073,
+              y + height / 2, 0.025, 0.055, height, d * 0.69);
+        }
+      }
       break;
     }
     case 'wardrobe':
-    case 'shelf':
     case 'counter':
     case 'side':
     case 'media':
     case 'vanity': {
-      const h = { wardrobe: 1.03, shelf: 0.72, counter: 0.85, side: 0.43, media: 0.46, vanity: 0.73 }[kind];
+      const h = { wardrobe: 1.03, counter: 0.85, side: 0.43, media: 0.46, vanity: 0.73 }[kind];
       box('ash', 0, 0.041, 0, w - 0.075, 0.08, d - 0.035);
       box('body', 0, h / 2 + 0.035, 0, w, h - 0.07, d);
       box(kind === 'counter' || kind === 'vanity' ? 'stone' : 'chalk', 0, h, 0, w + 0.013, 0.056, d + 0.02);
@@ -387,8 +401,8 @@ function furnish(parts, kind, w, d) {
     }
     case 'fridge':
       box('edge', 0, 0.7, 0, w, 1.4, d);
-      box('body', 0, 0.95, d * 0.49, w - 0.025, 0.86, 0.055);
-      box('body', 0, 0.292, d * 0.49, w - 0.025, 0.4, 0.055);
+      box('porcelain', 0, 0.95, d * 0.49, w - 0.025, 0.86, 0.055);
+      box('porcelain', 0, 0.292, d * 0.49, w - 0.025, 0.4, 0.055);
       box('metal', w * 0.34, 0.9, d * 0.55, 0.025, 0.23, 0.025);
       break;
     case 'sink':
@@ -405,9 +419,9 @@ function furnish(parts, kind, w, d) {
       }
       break;
     case 'toilet':
-      put('pot', 'body', 0, 0.17, 0.02, w * 0.66, 0.32, d * 0.64);
+      put('pot', 'porcelain', 0, 0.17, 0.02, w * 0.66, 0.32, d * 0.64);
       soft('chalk', 0, 0.37, 0.06, w, 0.18, d * 0.78);
-      soft('linen', 0, 0.47, 0.065, w * 0.88, 0.055, d * 0.66);
+      soft('porcelain', 0, 0.47, 0.065, w * 0.88, 0.055, d * 0.66);
       soft('chalk', 0, 0.53, -d * 0.37, w * 0.9, 0.46, 0.14);
       break;
     case 'shower':
@@ -419,24 +433,26 @@ function furnish(parts, kind, w, d) {
       cylinder('ash', -0.2, 0.91, -0.1, 0.13, 0.02);
       break;
     case 'washer':
-      box('body', 0, 0.422, 0, w, 0.84, d);
+      box('porcelain', 0, 0.422, 0, w, 0.84, d);
       cylinder('edge', 0, 0.4, d * 0.5, 0.44, 0.042, 90);
       cylinder('glass', 0, 0.4, d * 0.54, 0.33, 0.025, 90);
       box('metal', -0.12, 0.72, d * 0.51, 0.18, 0.052, 0.02);
       break;
     case 'plant':
-      put('pot', 'body', 0, 0.16, 0, w * 0.69, 0.32, d * 0.69);
+      put('pot', 'book', 0, 0.16, 0, w * 0.69, 0.32, d * 0.69);
       for (let i = 0; i < 9; i++) {
         const a = i * 2.4;
+        cylinder('jade', 0.055 * Math.sin(a), 0.43, 0.055 * Math.cos(a), 0.016, 0.30,
+                 23 * Math.cos(a), 0, -23 * Math.sin(a));
         put(
           'ball',
-          'leaf',
+          ['leaf', 'shoot', 'jade'][i % 3],
           0.12 * Math.sin(a),
-          0.42 + (i % 3) * 0.075,
+          0.54 + (i % 3) * 0.085,
           0.12 * Math.cos(a),
-          0.12,
-          0.37,
-          0.17,
+          0.14,
+          0.39,
+          0.09,
           26 * Math.cos(a),
           i * 41,
           -28 * Math.sin(a),
@@ -470,7 +486,7 @@ function curtain(x, z, width) {
   for (let i = 0; i < 12; i++)
     parts.part(
       'cushion',
-      i % 2 ? 'linen' : 'body',
+      i % 2 ? 'paper' : 'pillow',
       (i + 0.5) / 12,
       0.35,
       Math.cos(i * Math.PI) * 0.016,
@@ -510,9 +526,27 @@ function glowTexture() {
   return tex;
 }
 
-export function buildApartment() {
-  const root = new T.Group(),
-    parts = new Parts();
+export function buildFurnishings(rugMaterial = materials.rug) {
+  const parts = new Parts({ ...materials, rug: rugMaterial });
+  for (const [room, kind, x, z, angle, w, d] of furniture)
+    parts.at(x, 0, z, angle, () => furnish(parts, kind, w, d, room));
+  for (const [x, z, angle] of [
+    [0.28, 5.18, 90],
+    [9.12, 5.09, -90],
+  ]) {
+    parts.at(x, 0.7, z, angle, () => {
+      parts.part('cushion', 'chalk', 0, 0.13, 0, 0.81, 0.24, 0.2);
+      parts.part('eased', 'ash', 0, 0.058, 0.092, 0.68, 0.028, 0.014);
+      parts.part('eased', 'glass', 0.28, 0.15, 0.1, 0.075, 0.022, 0.01);
+    });
+  }
+  ledges(parts);
+  return parts.finish();
+}
+
+export function buildApartment(manager) {
+  const root = new T.Group();
+  const loader = new T.TextureLoader(manager);
   // Reflect at the apartment root so hinges, asymmetric furniture, animated
   // curtain panels and their shadows all inherit the same handedness.
   root.position.x = homeFrame.offsetX;
@@ -545,23 +579,10 @@ export function buildApartment() {
   penumbra.rotation.x = -Math.PI / 2;
   penumbra.position.set(5.12, -0.318, 5.12);
   root.add(penumbra);
-  root.add(slab(footprint, -0.26, 0.19, 0xd5dadc, 0.044), slab(footprint, -0.083, 0.06, 0xf2f3f1, 0.025));
-  const mat = floorMaterial();
+  root.add(slab(footprint, -0.26, 0.19, 0x899e9d, 0.044), slab(footprint, -0.083, 0.06, 0xe4d7b9, 0.025));
+  const mat = paint(0xffffff, bakedTexture(loader, 'a1-floor-cel.webp', false));
   for (const room of rooms) root.add(horizontalSurface(room.polygon, 0.004, mat));
-  for (const [, kind, x, z, angle, w, d] of furniture)
-    parts.at(x, 0, z, angle, () => furnish(parts, kind, w, d));
-  for (const [x, z, angle] of [
-    [0.28, 5.18, 90],
-    [9.12, 5.09, -90],
-  ]) {
-    parts.at(x, 0.7, z, angle, () => {
-      parts.part('cushion', 'chalk', 0, 0.13, 0, 0.81, 0.24, 0.2);
-      parts.part('eased', 'ash', 0, 0.058, 0.092, 0.68, 0.028, 0.014);
-      parts.part('eased', 'glass', 0.28, 0.15, 0.1, 0.075, 0.022, 0.01);
-    });
-  }
-  ledges(parts);
-  root.add(parts.finish());
+  root.add(buildFurnishings(paint(0xffffff, bakedTexture(loader, 'woven-rug.webp', true))));
   const cut = makeWalls(false),
     full = makeWalls(true);
   full.visible = false;

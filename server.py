@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import gzip
 import hashlib
 import json
 import os
@@ -20,18 +21,30 @@ from home import SCENES, Assistant, ControlError, Demo, Household
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PROJECT_ID = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
-VERSION = "0.2.0"
+VERSION = "0.1.0"
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".png": "image/png",
+    ".webp": "image/webp",
     ".svg": "image/svg+xml",
 }
 
 
+def accepts_gzip(header):
+    weights = {}
+    for item in header.lower().split(","):
+        coding, _, option = item.strip().partition(";")
+        coding = coding.strip()
+        if coding in ("gzip", "*"):
+            quality = re.fullmatch(r"\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*", option)
+            weights[coding] = not option or (quality is not None and float(quality[1]) > 0)
+    return weights.get("gzip", weights.get("*", False))
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JulongPanel/0.1"
+    server_version = f"JulongPanel/{VERSION}"
 
     def __init__(self, *args, home, public_origin, **kwargs):
         self.home = home
@@ -41,6 +54,11 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self, status, data, media="application/json; charset=utf-8"):
         payload = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
         self.send_response(status)
+        if len(payload) >= 1024 and media.startswith(("text/", "image/svg+xml")):
+            self.send_header("Vary", "Accept-Encoding")
+            if accepts_gzip(self.headers.get("Accept-Encoding", "")):
+                payload = gzip.compress(payload, compresslevel=4, mtime=0)
+                self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Type", media)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header(
@@ -94,7 +112,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(404, {"error": "文件不存在"})
         if file.suffix not in MIME or not file.is_file():
             return self.respond(404, {"error": "文件不存在"})
-        return self.respond(200, file.read_bytes(), MIME[file.suffix])
+        payload = file.read_bytes()
+        if file == WEB / "index.html":
+            payload = payload.replace(b"{{APP_VERSION}}", VERSION.encode("ascii"))
+        return self.respond(200, payload, MIME[file.suffix])
 
     def do_POST(self):
         expected = self.request_origin()

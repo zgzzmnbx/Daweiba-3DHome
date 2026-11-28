@@ -10,9 +10,12 @@
     <script type="importmap">
       { "imports": { "three": "/vendor/three/three.module.min.js" } }
     </script>
+    <link rel="modulepreload" href="/vendor/three/three.module.min.js" />
+    <link rel="modulepreload" href="/vendor/three/three.core.min.js" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
+    <div class="page-scroll">
     <header class="topbar">
       <div class="bar-inner">
         <div class="brand">
@@ -65,7 +68,7 @@
               <div id="canvas-mount"></div>
               <div id="labels"></div>
               <div id="source-plan" hidden></div>
-              <span id="model-status" role="status">正在构建白模…</span>
+              <span id="model-status" role="status">正在加载沙盘…</span>
             </div>
             <div class="stage-foot">
               <span class="gesture"
@@ -147,6 +150,8 @@
         <p id="empty-list" hidden>没有匹配的设备。</p>
       </section>
     </main>
+    </div>
+    <small class="app-version" aria-label="版本 {{APP_VERSION}}">v{{APP_VERSION}}</small>
     <dialog id="details" aria-labelledby="dialog-title" closedby="any">
       <div class="dialog-head">
         <h2 id="dialog-title"></h2>

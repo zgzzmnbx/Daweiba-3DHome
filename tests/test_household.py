@@ -1,5 +1,6 @@
 """Exercise the panel and HA over loopback with a synthetic household."""
 
+import gzip
 import json
 import tempfile
 import threading
@@ -84,6 +85,27 @@ class FakeHA(BaseHTTPRequestHandler):
 
 
 class DemoTests(unittest.TestCase):
+    def test_release_stamp_and_baked_surfaces(self):
+        with tempfile.TemporaryDirectory() as tmp, serve(make_server(0, Demo(Path(tmp) / "state.db"))) as url:
+            version = call(url + "/api/info")["version"]
+            for entry in ("/", "/index.html"):
+                with urlopen(url + entry, timeout=3) as res:
+                    html = res.read().decode("utf-8")
+                self.assertIn(f">v{version}</small>", html)
+                self.assertNotIn("{{APP_VERSION}}", html)
+            for name in ("a1-floor-cel", "woven-rug"):
+                with urlopen(f"{url}/assets/{name}.webp", timeout=3) as res:
+                    self.assertEqual(res.headers.get_content_type(), "image/webp")
+                    self.assertEqual(res.read(12)[8:], b"WEBP")
+            engine = url + "/vendor/three/three.module.min.js"
+            with urlopen(Request(engine, headers={"Accept-Encoding": "gzip;q=0, *;q=1"}), timeout=3) as plain:
+                self.assertIsNone(plain.headers.get("Content-Encoding"))
+                expected = plain.read()
+            with urlopen(Request(engine, headers={"Accept-Encoding": "gzip"}), timeout=3) as packed:
+                self.assertEqual(packed.headers["Content-Encoding"], "gzip")
+                self.assertIn("Accept-Encoding", packed.headers["Vary"])
+                self.assertEqual(gzip.decompress(packed.read()), expected)
+
     def test_public_demo_origin(self):
         origin = "https://panel.example:1286"
         headers = {"Host": "panel.example:1286", "Origin": origin,

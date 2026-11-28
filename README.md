@@ -1,6 +1,6 @@
 # 聚龙湾 · 智能家居控制台
 
-v0.2.0　｜　聚龙湾 A1 镜像边户三维白模与小米设备控制面板。按实户俯视，入户在右上，客厅和阳台在右，主卧在左。
+v0.1.0（三渲二版）　｜　聚龙湾 A1 镜像边户沙盘与小米设备控制面板。按实户俯视，入户在右上，客厅和阳台在右，主卧在左。当前版本显示在页面左下角。
 
 ## 公网演示
 
@@ -9,6 +9,8 @@ v0.2.0　｜　聚龙湾 A1 镜像边户三维白模与小米设备控制面板�
 公网访客共享一套模拟设备，状态保存在 4070 的 `local/public-demo.sqlite3`。本机演示另用 `local/demo.sqlite3`。真实米家由本机 `--live` 实例单独接入。
 
 火山云 Caddy 监听 `1286/TCP`，经 Tailscale 连接 4070 的 `18765/TCP`，再转发到同端口的本机演示服务。使用时 4070 需要开机、联网。Windows 计划任务 `Julongwan-Public-Demo` 和云端 `julong-public.service` 均已设置开机启动。现有 IP 证书续期后由独立钩子重新加载。
+
+遇到 Tailscale 中继线路时，云端最多等待 20 秒建立回源连接。浏览器并行预加载三维引擎，4070 按浏览器支持情况压缩脚本，参考原图在首次切换时载入。
 
 - 暂停公网访问，在火山云执行 `systemctl disable --now julong-public.service`。恢复时执行 `systemctl enable --now julong-public.service`。
 - 恢复 4070 演示服务，在管理员 PowerShell 的项目根目录运行 `powershell.exe -ExecutionPolicy RemoteSigned -File .\ops\public\Install-WindowsDemo.ps1`。仅停用本项目私网转发时执行 `tailscale serve --tcp=18765 off`。
@@ -66,10 +68,16 @@ macOS 或 Linux 使用 `python3 server.py --open`。需要 Python 3.10 及以上
 | 户型原件 | [聚龙湾 A1 边户图](聚龙湾-A1-边户.png) |
 | 实户尺寸图 | [左右镜像矢量户型图](00-docs/01-验收/A1-实户镜像.svg) |
 | 米制平面、墙洞、家具布局、设备点位 | [户型数据](web/plan.js) |
-| 白模、材质、接触阴影、窗帘形态 | [三维住宅模型](web/model.js) |
+| 三渲二材质、家具、剖切墙帽和窗帘 | [三维住宅模型](web/model.js) |
+| 轮廓、折线与暗面排线 | [描线渲染](web/ink.js) |
+| 实际浏览器画面 | [三渲二控制台](00-docs/01-验收/家庭总览-三渲二-0.1.0.png) |
 | 照明、窗帘、空调、插座、传感器与场景适配 | [设备与家庭状态](home.py) |
 
 开间、纵向轮廓和门窗位置按平面图标定。层内墙高暂取 2.70 m，门高暂取 2.10 m。家具、窗台和设备高度待实测。俯视时图面上方朝上。
+
+地面和地毯的成品贴图保存在 `web/assets/`，随项目离线加载。调整户型、固定家具或铺装后，在开发机安装 Python Playwright，从项目根目录执行 `py tools/bake_surfaces.py --channel msedge` 重新烘焙。也可安装 Playwright Chromium 后省略 `--channel`。烘焙器从 64 个方向投影实际墙体和固定家具，生成 1536 × 1536 地面图及 512 × 512 地毯图。灯光状态、窗帘开合及投影由浏览器实时绘制。
+
+白模公网版本的本地 Git 备份标签为 `backup/white-model-0.2.0`，本次三渲二交付标签为 `v0.1.0`。
 
 从项目根目录运行协议回归。
 
