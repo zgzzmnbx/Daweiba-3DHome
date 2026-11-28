@@ -46,8 +46,12 @@ def check(browser, origin, phone=False):
     flake = page.locator(".rain-air .flake").first
     pose = "e => getComputedStyle(e).transform"
     first = flake.evaluate(pose)
-    page.wait_for_timeout(170)
-    assert (flake.evaluate(pose) == first) == phone
+    if phone:
+        expect(flake).to_have_css("animation-play-state", "paused")
+        page.wait_for_timeout(170)
+        assert flake.evaluate(pose) == first
+    else:
+        expect(flake).not_to_have_css("transform", first)
     box = panel.bounding_box()
     assert box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height
     page.keyboard.press("Escape")

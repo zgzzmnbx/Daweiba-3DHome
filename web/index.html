@@ -21,8 +21,7 @@
     <main id="workspace" aria-label="聚龙湾智能家居沙盘">
       <h1 class="sr">聚龙湾家庭沙盘</h1>
       <div class="rain-air" aria-hidden="true"></div>
-      <div id="canvas-mount"></div>
-      <div id="labels"></div>
+      <div id="canvas-mount"><div id="labels"></div></div>
       <div class="hud">
         <header class="hud-top">
           <div class="directory">
@@ -42,6 +41,7 @@
           </div>
           <div class="modes segments float-card" role="group" aria-label="沙盘视图">
             <button data-view="iso" aria-pressed="true"><i data-icon="cube"></i>立体</button>
+            <button data-view="exploded" aria-label="爆炸视图" title="分层展示户型" aria-pressed="false"><i data-icon="layers"></i>爆炸</button>
             <button data-view="top" aria-pressed="false"><i data-icon="plan"></i>俯视</button>
             <button data-view="plan" aria-pressed="false">实户图</button>
             <button data-view="source" aria-pressed="false">原图</button>
@@ -64,6 +64,9 @@
             <span id="outside-icon"><i data-icon="cloud"></i></span><span id="outside-place">滨海新区</span><b id="outside-temp">—</b>
             <span id="outside-next" hidden></span><span id="outside-preview" hidden></span><i data-icon="chevron"></i>
           </button>
+          <label id="spread-control" class="float-card" hidden>
+            <span>分层间距</span><input type="range" id="spread-amount" min="0" max="100" step="1" value="100" aria-label="分层间距"><output for="spread-amount">100%</output>
+          </label>
         </div>
 
         <div id="panel-host" hidden>

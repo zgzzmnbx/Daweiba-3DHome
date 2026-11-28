@@ -25,19 +25,20 @@ export function createRoomLighting() {
   const roomSize = new T.Vector2(width, depth);
   const indices = Object.fromEntries(rooms.map((room, i) => [room.id, i]));
 
-  function apply(material, emission = 0) {
+  function apply(material, emission = 0, layerOffset = new T.Vector3()) {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         roomMask: { value: mask }, roomSize: { value: roomSize }, roomLamps: { value: lamps },
         isNight: night, balconySpill: spill, emission: { value: emission },
+        layerOffset: { value: layerOffset },
       });
-      shader.vertexShader = 'varying vec3 housePosition;\n' + shader.vertexShader.replace(
+      shader.vertexShader = 'varying vec3 housePosition;\nuniform vec3 layerOffset;\n' + shader.vertexShader.replace(
         '#include <project_vertex>', `#include <project_vertex>
         vec4 houseVertex = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
           houseVertex = instanceMatrix * houseVertex;
         #endif
-        housePosition = (modelMatrix * houseVertex).xyz;`,
+        housePosition = (modelMatrix * houseVertex).xyz - layerOffset;`,
       );
       shader.fragmentShader = `
         uniform sampler2D roomMask;
@@ -76,7 +77,7 @@ export function createRoomLighting() {
         #include <opaque_fragment>`);
     };
     // The program is shared. Glazing and opal lamp shades have distinct emission uniforms.
-    material.customProgramCacheKey = () => 'julong-room-lighting-v1';
+    material.customProgramCacheKey = () => 'julong-room-lighting-v2';
   }
 
   function update(devices) {

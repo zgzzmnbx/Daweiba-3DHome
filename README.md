@@ -2,7 +2,7 @@
 
 把聚龙湾 A1 的镜像户型做成可交互的三维沙盘。点客厅，可以直接开灯、合窗帘、调空调。在夜景里把主灯调暗，客厅的受光也会随之变化。
 
-[**在线体验**](https://118.196.107.182:1286/) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [快速开始](#快速开始) · [接入米家](#接入米家) · [v0.1.0 更新记录](CHANGELOG.md)
+[**在线体验**](https://118.196.107.182:1286/) · [爆炸视图](https://118.196.107.182:1286/?view=exploded&style=studio&time=night) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [快速开始](#快速开始) · [接入米家](#接入米家) · [v0.1.0 更新记录](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="00-docs/01-验收/readme-studio-night.png">
@@ -32,7 +32,8 @@ cd Daweiba-3DHome
 | 在沙盘上 | 可以看到什么 |
 | --- | --- |
 | 切换 **白模 / 精装**，再点 **夜景** | 同一机位对照白色体块与室内材质。夜景里能看到各房间的灯光和外窗暖光，雨天可在湿面展台看到倒影。 |
-| 拖动沙盘，再松开鼠标 | 静置 8 秒后绕当前中心转 45°，停留 3.5 秒再转下一档。鼠标一动就停。沙盘工具里可手动换档或暂停，系统开启“减少动态效果”时默认静止。 |
+| 选择 **爆炸**，拖动 **分层间距** | 地坪底座、家具陈设、墙体门窗依次展开。仍可点房间和设备。点 **立体** 回到展开前的机位。[分层实拍](00-docs/01-验收/A1-爆炸视图.png) |
+| 左键拖动旋转，右键拖动平移，滚轮缩放 | 立体和爆炸视图都支持定角巡转。静置 8 秒后绕当前中心转 45°，停留 3.5 秒再转下一档，鼠标一动就停。触屏单指旋转、双指平移或捏合缩放。 |
 | 点客厅，再点 **特写** | 镜头移近房间。桌面在右侧卡片调设备，手机从底部展开。也可从设备清单搜索，再点定位。 |
 | 打开 **快捷场景 → 观影** | 先预览两项动作。执行后，客厅主灯调到 15%，窗帘合拢。回家、离家和晚安也能逐项查看执行结果。 |
 | 切换 **俯视 / 实户图 / 原图** | 实户与原图左右镜像。实户俯视时入户和阳台在右、主卧在左。浏览器无法使用 WebGL 时，仍可从二维户型图进入房间。 |
@@ -88,7 +89,7 @@ python -m unittest discover -s tests -v
 <details>
 <summary>浏览器回归与地面烘焙</summary>
 
-在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。运行 `python tests/check_turntable.py` 验证定角巡转、鼠标接管和房间特写，`python tests/check_outdoor.py` 验证实况联动、雨雪预览、节日与离线回退。镜像几何另可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
+在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。`python tests/check_exploded.py` 验证分层、点选、右键平移和双指手势，`python tests/check_turntable.py` 验证定角巡转和房间特写，`python tests/check_outdoor.py` 验证天气与节日。镜像几何可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
 
 墙高暂按 2.70 m、门高按 2.10 m 建模，家具及设备高度待现场核量。修改固定几何或铺装后，运行 `python tools/bake_surfaces.py --channel msedge`。烘焙器从 64 个方向计算地面遮蔽，生成 1024 × 1024 的白模贴图与 1536 × 1536 的精装贴图。
 

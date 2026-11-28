@@ -4,6 +4,7 @@ import { homeFrame, referencePlan } from './plan.js';
 import { createRoomLighting } from './room-lights.js';
 
 const { footprint, furniture, rooms, walls } = referencePlan;
+export const layerRise = { floor: 0, furniture: 4.6, shell: 9.2 };
 
 const geometries = {
   block: new T.BoxGeometry(1, 1, 1),
@@ -139,7 +140,7 @@ function slab(points, bottom, depth, material, bevel) {
   return mesh;
 }
 
-function spans(wall, solid, opening) {
+export function spans(wall, solid, opening) {
   let start = wall.a;
   for (const gap of wall.gaps) {
     if (gap.a > start) solid(start, gap.a);
@@ -527,6 +528,13 @@ export function buildFurnishings(materials = makeMaterials()) {
   const emitters = [];
   for (const [room, kind, x, z, angle, w, d] of furniture)
     parts.at(x, 0, z, angle, () => furnish(parts, kind, w, d, room, emitters));
+  const group = parts.finish();
+  group.userData.emitters = emitters;
+  return group;
+}
+
+export function buildWallFixtures(materials = makeMaterials()) {
+  const parts = new Parts(materials);
   for (const [x, z, angle] of [
     [0.28, 5.18, 90],
     [9.12, 5.09, -90],
@@ -538,18 +546,20 @@ export function buildFurnishings(materials = makeMaterials()) {
     });
   }
   ledges(parts);
-  const group = parts.finish();
-  group.userData.emitters = emitters;
-  return group;
+  return parts.finish();
 }
 
 export function buildApartment(manager) {
   const root = new T.Group();
-  const materials = makeMaterials();
+  const layers = { floor: new T.Group(), furniture: new T.Group(), shell: new T.Group() };
+  root.add(...Object.values(layers));
+  const materials = makeMaterials(), interior = makeMaterials();
   const lighting = createRoomLighting();
   for (const name of Object.keys(finishes)) {
     const emission = name === 'windowPane' ? 0.85 : name === 'opal' ? 2.1 : 0;
-    lighting.apply(materials[name], emission);
+    const layer = name === 'plinth' || name === 'floorLip' ? layers.floor : layers.shell;
+    lighting.apply(materials[name], emission, layer.position);
+    lighting.apply(interior[name], emission, layers.furniture.position);
   }
   const loader = new T.TextureLoader(manager);
   // Reflect at the apartment root so hinges, asymmetric furniture, animated
@@ -583,28 +593,42 @@ export function buildApartment(manager) {
   );
   penumbra.rotation.x = -Math.PI / 2;
   penumbra.position.set(5.12, -0.318, 5.12);
-  root.add(penumbra);
-  root.add(slab(footprint, -0.26, 0.19, materials.plinth, 0.044), slab(footprint, -0.083, 0.06, materials.floorLip, 0.025));
+  penumbra.raycast = () => {};
+  layers.floor.add(penumbra, slab(footprint, -0.26, 0.19, materials.plinth, 0.044), slab(footprint, -0.083, 0.06, materials.floorLip, 0.025));
   const floors = {
     clay: bakedFloor(loader, 'a1-floor-clay.webp'),
     studio: bakedFloor(loader, 'a1-floor-cel.webp'),
   };
   const floorMaterial = paint(0xffffff, floors.clay);
+  const bareFloors = {
+    clay: bakedFloor(loader, 'a1-floor-open-clay.webp'),
+    studio: bakedFloor(loader, 'a1-floor-open-cel.webp'),
+  };
+  const bareMap = { value: bareFloors.clay }, bareMix = { value: 0 };
   lighting.apply(floorMaterial);
-  for (const room of rooms) root.add(horizontalSurface(room.polygon, 0.004, floorMaterial));
-  const furnishings = buildFurnishings(materials);
-  root.add(furnishings);
+  const lightFloor = floorMaterial.onBeforeCompile;
+  floorMaterial.onBeforeCompile = shader => {
+    lightFloor(shader);
+    Object.assign(shader.uniforms, { bareMap, bareMix });
+    shader.fragmentShader = 'uniform sampler2D bareMap;\nuniform float bareMix;\n' + shader.fragmentShader.replace(
+      '#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(bareMap, vMapUv).rgb, bareMix);`);
+  };
+  floorMaterial.customProgramCacheKey = () => 'julong-open-floor-v1';
+  for (const room of rooms) layers.floor.add(horizontalSurface(room.polygon, 0.004, floorMaterial));
+  const furnishings = buildFurnishings(interior);
+  layers.furniture.add(furnishings);
   const cut = makeWalls(false, materials),
     full = makeWalls(true, materials);
   full.visible = false;
-  root.add(cut, full);
+  layers.shell.add(cut, full, buildWallFixtures(materials));
   const curtains = {
     living: curtain(0.67, 8.61, 2.36, materials),
     master: curtain(7.55, 7.61, 1.44, materials),
   };
   Object.values(curtains).forEach((c) => {
     c.set(65);
-    root.add(c.left, c.right);
+    layers.shell.add(c.left, c.right);
   });
   const mask = glowTexture(),
     glows = {};
@@ -616,7 +640,7 @@ export function buildApartment(manager) {
     halo.scale.setScalar(size);
     halo.raycast = () => {};
     halo.renderOrder = 3;
-    root.add(halo);
+    layers.furniture.add(halo);
     return { room, halo };
   });
   for (const room of rooms) {
@@ -628,11 +652,17 @@ export function buildApartment(manager) {
     light.rotation.x = -Math.PI / 2;
     light.position.set(x, 0.033, z);
     light.renderOrder = 2;
-    root.add(light);
+    light.raycast = () => {};
+    layers.floor.add(light);
     glows[room.id] = light;
   }
   return {
     root,
+    setSpread(fraction) {
+      layers.furniture.position.y = layerRise.furniture * fraction;
+      layers.shell.position.y = layerRise.shell * fraction;
+      bareMix.value = T.MathUtils.smoothstep(fraction, 0, 0.36);
+    },
     setNight(on) {
       lighting.setNight(on);
       for (const glow of Object.values(glows)) glow.visible = !on;
@@ -640,7 +670,11 @@ export function buildApartment(manager) {
     },
     setFinish(style) {
       floorMaterial.map = floors[style];
-      for (const [key, tones] of Object.entries(finishes)) materials[key].color.setHex(tones[style]);
+      bareMap.value = bareFloors[style];
+      for (const [key, tones] of Object.entries(finishes)) {
+        materials[key].color.setHex(tones[style]);
+        interior[key].color.setHex(tones[style]);
+      }
       for (const glow of Object.values(glows)) glow.material.color.setHex(style === 'clay' ? 0xfff7ed : 0xffdeab);
     },
     setFull(value) {

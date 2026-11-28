@@ -140,6 +140,44 @@ button svg, i svg, .icon svg {
   cursor: grabbing;
 }
 
+.layer-note {
+  position: absolute;
+  transform: translateY(-50%);
+  padding: 3px 7px;
+  border: 1px solid var(--card-border);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.layer-note::before {
+  content: '';
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: var(--leader);
+  border-top: 1px solid var(--muted);
+  opacity: .65;
+}
+#spread-control {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 10px;
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+#spread-control input { width: clamp(66px, 10vw, 110px); margin: 0; accent-color: var(--accent); cursor: ew-resize; }
+#spread-control output { width: 4ch; text-align: right; font: 10px var(--mono); color: var(--muted); }
+#workspace.clean #spread-control { display: none; }
+
 #labels {
   overflow: hidden;
   pointer-events: none;
@@ -1335,6 +1373,7 @@ code {
   .directory { grid-area: 1 / 1 / 2 / 5; }
   .connect-wrap { grid-area: 1 / 4 / 2 / 7; }
   .modes { grid-area: 2 / 1 / 3 / 5; justify-self: start; }
+  #spread-control { left: 50%; transform: translateX(-50%); }
   .finishes { grid-area: 2 / 4 / 3 / 7; justify-self: end; }
   .dock { grid-area: 5 / 1 / 6 / 7; }
   .tools-region { grid-area: 5 / 6 / 6 / 7; }
@@ -1489,12 +1528,14 @@ code {
   }
 
   .segments button {
-    padding-inline: 5px;
+    padding-inline: 4px;
   }
+  .modes, .finishes { gap: 0; padding: 3px; }
 }
 
 @media (min-width: 621px) and (max-width: 750px) and (orientation: landscape) {
   .identity small span, #connection > i { display: none; }
+  .modes button i { display: none; }
   .hud-top { display: flex; justify-content: space-between; gap: 5px; }
   .connect-wrap { gap: 4px; }
   .dock button {

@@ -204,8 +204,10 @@ def check_fallback(browser, origin):
         return type.includes('webgl') ? null : get.call(this, type, ...args);
       };
     }""")
-    page.goto(origin)
+    page.goto(origin + "/?view=exploded")
     expect(page.locator('[data-view="plan"]')).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name="爆炸视图")).to_be_disabled()
+    expect(page.locator("#spread-control")).to_be_hidden()
     expect(page.locator("#gesture-text")).to_contain_text("三维不可用")
     expect(page.locator("#night-toggle")).to_be_hidden()
     page.locator('[data-sheet="home"] [data-room="study"]').click()

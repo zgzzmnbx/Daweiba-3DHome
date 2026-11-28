@@ -13,10 +13,12 @@ const esc = (value) =>
   );
 const getRoom = (id) => rooms.find((r) => r.id === id);
 const types = { light: '灯光', cover: '窗帘', climate: '空调', switch: '插座', sensor: '传感器' };
+const initialView = new URLSearchParams(location.search).get('view');
+const isOrbitView = mode => mode === 'iso' || mode === 'exploded';
 let data = null,
   activeRoom = 'living',
   viewer = null,
-  view = 'iso',
+  view = ['exploded', 'top', 'plan', 'source'].includes(initialView) ? initialView : 'iso',
   labels = false,
   full = false,
   pins = false;
@@ -59,7 +61,7 @@ function autoTurnEnabled() {
 const turntable = createTurntable({
   readAngle: () => viewer.azimuth(),
   setAngle: angle => viewer.rotateTo(angle),
-  available: () => viewer && view === 'iso' && !document.hidden && !pointersDown.size &&
+  available: () => viewer && isOrbitView(view) && !document.hidden && !pointersDown.size &&
     !$('details').open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
   automatic: autoTurnEnabled,
   reducedMotion: () => reducedMotion.matches,
@@ -171,10 +173,13 @@ function setView(mode) {
   $('focus-room').hidden = flat;
   $('focus-room').disabled = !viewer;
   $('workspace').classList.toggle('flat', flat);
+  $('spread-control').hidden = mode !== 'exploded' || !viewer;
   for (const el of document.querySelectorAll('.view-tools button:not(#clean-enter)')) el.disabled = flat || !viewer;
-  $('turntable-controls').hidden = mode !== 'iso' || !viewer;
+  $('turntable-controls').hidden = !isOrbitView(mode) || !viewer;
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const gesture = touch ? '单指旋转 · 双指平移和缩放' : '左键旋转 · 右键平移 · 滚轮缩放';
   $('gesture-text').textContent = {
-    iso: '拖动旋转 · 滚轮缩放', top: '图面上方朝上 · 滚轮缩放',
+    iso: gesture, exploded: gesture, top: touch ? '双指平移和缩放' : '右键平移 · 滚轮缩放',
     plan: '点选实户图切换房间', source: '参考原图 · 与实户左右相反',
   }[mode];
   viewer?.setMode(mode);
@@ -183,7 +188,7 @@ function setView(mode) {
 function fallback() {
   viewer = null;
   for (const el of document.querySelectorAll('[data-view]'))
-    if (el.dataset.view === 'iso' || el.dataset.view === 'top') el.disabled = true;
+    if (isOrbitView(el.dataset.view) || el.dataset.view === 'top') el.disabled = true;
   $('model-status').hidden = true;
   setView('plan');
   $('gesture-text').textContent = '三维不可用 · 点选实户图切换房间';
@@ -640,6 +645,11 @@ async function dispatch(path, payload) {
 $('room-select').addEventListener('change', (e) => selectRoom(e.target.value));
 $('filter-room').addEventListener('change', renderInventory);
 $('filter-query').addEventListener('input', renderInventory);
+$('spread-amount').addEventListener('input', e => {
+  const value = e.target.valueAsNumber;
+  $('spread-control').querySelector('output').value = value + '%';
+  viewer?.setSeparation(value / 100);
+});
 $('room-devices').addEventListener('input', (e) => {
   if (e.target.type !== 'range') return;
   const el = e.target;
@@ -694,7 +704,13 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'directory-toggle') setDirectory($('directory-card').hidden);
   else if (b.id === 'tools-toggle') setTools(b.getAttribute('aria-expanded') !== 'true');
   else if (b.id === 'clean-enter' || b.id === 'clean-exit') setClean(!clean);
-  else if (b.dataset.view) setView(b.dataset.view);
+  else if (b.dataset.view) {
+    setView(b.dataset.view);
+    const url = new URL(location.href);
+    if (view === 'iso') url.searchParams.delete('view');
+    else url.searchParams.set('view', view);
+    history.replaceState(history.state, '', url);
+  }
   else if (b.dataset.finish) {
     finish = b.dataset.finish;
     showAppearance();
@@ -779,7 +795,7 @@ document.addEventListener('visibilitychange', () => {
 selectRoom(activeRoom);
 setPanel(narrowLayout.matches ? null : 'room-panel');
 showAppearance();
-setView('iso');
+setView(view);
 sync(true);
 initViewer();
 setInterval(() => sync(), 8000);

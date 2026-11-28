@@ -2,7 +2,7 @@
 // with its geometry at runtime, so openings and their baked shade stay paired.
 import * as T from 'three';
 import { referencePlan } from '/plan.js';
-import { buildFurnishings, makeWalls } from '/model.js';
+import { buildFurnishings, buildWallFixtures, makeWalls, spans } from '/model.js';
 
 function surface(size) {
   const canvas = document.createElement('canvas');
@@ -60,7 +60,7 @@ function ambientOcclusion() {
   const scene = new T.Scene();
   const solids = new T.Group();
   solids.matrixAutoUpdate = false;
-  solids.add(makeWalls(false), buildFurnishings());
+  solids.add(makeWalls(false), buildFurnishings(), buildWallFixtures());
   scene.add(solids);
   scene.overrideMaterial = new T.MeshBasicMaterial({ color: 0x5d6064 });
   const camera = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 20);
@@ -94,6 +94,19 @@ function floor(occlusion, clay) {
     for (const room of referencePlan.rooms) if (room.floor === 'tile') tile(ctx, room);
     ctx.restore();
   }
+  if (!occlusion) {
+    ctx.scale(px, px);
+    ctx.clip(polygon(referencePlan.footprint));
+    ctx.fillStyle = clay ? '#bcc0bf' : '#b3a797';
+    for (const wall of referencePlan.walls) {
+      spans(wall, (start, end) => {
+        const w = wall.width * 0.65;
+        if (wall.axis === 'x') ctx.fillRect(start, wall.at - w / 2, end - start, w);
+        else ctx.fillRect(wall.at - w / 2, start, w, end - start);
+      });
+    }
+    return ctx.canvas;
+  }
   ctx.globalCompositeOperation = 'multiply';
   ctx.globalAlpha = clay ? 0.45 : 0.51;
   ctx.filter = 'blur(3px)';
@@ -106,5 +119,7 @@ export function bakeSurfaces() {
   return {
     'a1-floor-clay.webp': floor(occlusion, true).toDataURL('image/webp', 0.94),
     'a1-floor-cel.webp': floor(occlusion, false).toDataURL('image/webp', 0.94),
+    'a1-floor-open-clay.webp': floor(null, true).toDataURL('image/webp', 0.94),
+    'a1-floor-open-cel.webp': floor(null, false).toDataURL('image/webp', 0.94),
   };
 }
