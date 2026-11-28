@@ -297,6 +297,9 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     select,
     reset,
     focusRoom,
+    setWeather(weather) {
+      if (exhibit.setWeather(weather)) redraw();
+    },
     azimuth: () => control.getAzimuthalAngle(),
     rotateTo(angle) {
       stopTravel();

@@ -119,43 +119,6 @@ button svg, i svg, .icon svg {
   background: radial-gradient(ellipse at 47% 50%, #39303c 0%, #252330 34%, #151624 66%, #0c0e18 100%);
 }
 
-.rain-air {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  display: none;
-}
-
-#workspace[data-time="night"]:not(.flat) > .rain-air { display: block; }
-
-.rain-air::before, .rain-air::after {
-  content: '';
-  position: absolute;
-  inset: -400px -20% -40px;
-  background: url('/assets/exterior-rain.png') repeat;
-  background-size: 460px 360px;
-  opacity: 0.48;
-  animation: rainfall 2.35s linear infinite;
-}
-
-.rain-air::after {
-  inset-inline-start: -31%;
-  background-size: 290px 360px;
-  opacity: 0.22;
-  animation-duration: 3.9s;
-  animation-delay: -1.2s;
-}
-
-@keyframes rainfall {
-  from { transform: skewX(-9deg) translateY(-360px); }
-  to { transform: skewX(-9deg) translateY(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rain-air::before, .rain-air::after { animation: none; transform: skewX(-9deg); }
-}
-
 #workspace.flat {
   background: radial-gradient(ellipse at center, #f0f0ed, #dcddda);
 }

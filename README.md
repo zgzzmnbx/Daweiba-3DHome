@@ -2,7 +2,7 @@
 
 把聚龙湾 A1 的镜像户型做成可交互的三维沙盘。点客厅，可以直接开灯、合窗帘、调空调。在夜景里把主灯调暗，客厅的受光也会随之变化。
 
-[**在线体验**](https://118.196.107.182:1286/) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [接入米家](#接入米家) · [v0.1.0 更新记录](CHANGELOG.md)
+[**在线体验**](https://118.196.107.182:1286/) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [快速开始](#快速开始) · [接入米家](#接入米家) · [v0.1.0 更新记录](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="00-docs/01-验收/readme-studio-night.png">
@@ -31,13 +31,21 @@ cd Daweiba-3DHome
 
 | 在沙盘上 | 可以看到什么 |
 | --- | --- |
-| 切换 **白模 / 精装**，再点 **夜景** | 同一机位对照白色体块与室内材质。夜景里能看到各房间的灯光、外窗暖光和展台倒影。 |
+| 切换 **白模 / 精装**，再点 **夜景** | 同一机位对照白色体块与室内材质。夜景里能看到各房间的灯光和外窗暖光，雨天可在湿面展台看到倒影。 |
 | 拖动沙盘，再松开鼠标 | 静置 8 秒后绕当前中心转 45°，停留 3.5 秒再转下一档。鼠标一动就停。沙盘工具里可手动换档或暂停，系统开启“减少动态效果”时默认静止。 |
 | 点客厅，再点 **特写** | 镜头移近房间。桌面在右侧卡片调设备，手机从底部展开。也可从设备清单搜索，再点定位。 |
 | 打开 **快捷场景 → 观影** | 先预览两项动作。执行后，客厅主灯调到 15%，窗帘合拢。回家、离家和晚安也能逐项查看执行结果。 |
 | 切换 **俯视 / 实户图 / 原图** | 实户与原图左右镜像。实户俯视时入户和阳台在右、主卧在左。浏览器无法使用 WebGL 时，仍可从二维户型图进入房间。 |
 
 右下角的 **净览沙盘** 可以收起悬浮卡片。手机从 **沙盘工具** 打开净览。[手机界面实拍](00-docs/01-验收/沉浸沙盘-手机精装.png) · [实户尺寸图](00-docs/01-验收/A1-实户镜像.svg)
+
+## 滨海新区天气与节日
+
+点沙盘左上方的 **滨海新区** 打开天气卡。默认跟随天津市滨海新区的区级天气：晴天展台干燥，下雨时出现雨线和湿面倒影，下雪时飘雪并覆盖室外展台。点 **晴景、下雨、下雪** 可以预览，点 **实况** 恢复自动同步。卡片中的气温和逐小时降水始终来自天气服务。[天气与节日实拍](00-docs/01-验收/滨海新区-天气与节日.png)
+
+天气采用 Open-Meteo 的当前模型数据，本机缓存 15 分钟。卡片提供有效时间、取数时间、当日高低温、风速和未来 6 小时的降水量。上游中断时保留上次读数并标记待更新，自动模式暂停雨雪。预报使用项目配置中的区级代表点。[天气配置](config/weather-location.json) · [Open-Meteo 数据说明](https://open-meteo.com/en/docs)
+
+节日倒计时在北京时间零点更新。传统节日取自香港天文台的公历农历对照表。假期和调休补班按国务院公告整理的年度日历每日同步，卡片可打开公告原文。离线时沿用上次成功记录，也可读取随附的 2026、2027 年放假安排。[天文台对照表](https://www.hko.gov.hk/tc/gts/time/conversion.htm) · [年度日历](https://github.com/NateScarlet/holiday-cn) · [日历数据许可](config/holidays/LICENSE)
 
 ## 接入米家
 
@@ -80,7 +88,7 @@ python -m unittest discover -s tests -v
 <details>
 <summary>浏览器回归与地面烘焙</summary>
 
-在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。运行 `python tests/check_turntable.py` 验证定角巡转、鼠标接管和房间特写。镜像几何另可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
+在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。运行 `python tests/check_turntable.py` 验证定角巡转、鼠标接管和房间特写，`python tests/check_outdoor.py` 验证实况联动、雨雪预览、节日与离线回退。镜像几何另可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
 
 墙高暂按 2.70 m、门高按 2.10 m 建模，家具及设备高度待现场核量。修改固定几何或铺装后，运行 `python tools/bake_surfaces.py --channel msedge`。烘焙器从 64 个方向计算地面遮蔽，生成 1024 × 1024 的白模贴图与 1536 × 1536 的精装贴图。
 

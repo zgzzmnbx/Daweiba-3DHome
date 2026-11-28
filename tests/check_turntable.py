@@ -9,8 +9,10 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from home import Demo
+from outdoor import Outdoor
 from server import make_server
 from test_household import serve
+from test_outdoor import disconnected
 
 
 def pose(page):
@@ -153,7 +155,7 @@ def check_mobile(browser, origin):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as tmp, serve(make_server(0, Demo(Path(tmp) / "camera.db"))) as origin:
+    with tempfile.TemporaryDirectory() as tmp, serve(make_server(0, Demo(Path(tmp) / "camera.db"), outdoor=Outdoor(tmp, disconnected))) as origin:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge", args=[
                 "--no-proxy-server", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",

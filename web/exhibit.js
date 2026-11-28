@@ -55,7 +55,7 @@ export function createExhibit(renderer) {
     0.5,0,0,0.5, 0,0.5,0,0.5, 0,0,0.5,0.5, 0,0,0,1,
   );
   const wetMaterial = new T.ShaderMaterial({
-    uniforms: { reflected: { value: target.texture }, mirrorProjection: { value: projection } },
+    uniforms: { reflected: { value: target.texture }, mirrorProjection: { value: projection }, daylight: { value: 1 } },
     vertexShader: `
       uniform mat4 mirrorProjection;
       varying vec4 reflectedUV;
@@ -68,6 +68,7 @@ export function createExhibit(renderer) {
       }`,
     fragmentShader: `
       uniform sampler2D reflected;
+      uniform float daylight;
       varying vec4 reflectedUV;
       varying vec3 point;
       void main() {
@@ -79,7 +80,7 @@ export function createExhibit(renderer) {
         mirror += texture2D(reflected, uv - vec2(0.001,0.002)).rgb * 0.25;
         vec3 eye = normalize(cameraPosition - point);
         float grazing = 1.0 - max(eye.y, 0.0);
-        vec3 slate = vec3(0.015,0.021,0.035);
+        vec3 slate = mix(vec3(0.015,0.021,0.035), vec3(0.064,0.081,0.105), daylight);
         gl_FragColor = vec4(slate + mirror * (0.28 + 0.42 * grazing), 1.0);
         #include <colorspace_fragment>
       }`,
@@ -90,10 +91,38 @@ export function createExhibit(renderer) {
   wet.visible = false;
   root.add(wet);
 
+  // Only the exposed plinth collects snow; the cutaway's interior floors sit above it.
+  const crust = new T.PlaneGeometry(width - 0.10, depth - 0.10, 46, 40);
+  crust.rotateX(-Math.PI / 2);
+  const pos = crust.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const ruler = Math.abs(x + cx - 2) < 1.3 && z > depth / 2 - 0.5;
+    const drift = (1 + Math.sin(.9 * x + .7 * z)) * (1 + Math.cos(1.7 * z - .4 * x));
+    pos.setY(i, ruler ? 0 : .008 + drift * .014);
+  }
+  crust.computeVertexNormals();
+  const snow = new T.Mesh(crust, new T.MeshStandardMaterial({ color: 0xe1ebf1, roughness: .94, emissive: 0x283444 }));
+  snow.position.set(cx, plateY + .003, cz);
+  snow.receiveShadow = true;
+  snow.visible = false;
+  root.add(snow);
+  let weather = 'clear';
   const direction = new T.Vector3(), up = new T.Vector3(0, 1, 0);
   return {
     root,
-    setNight(on) { wet.visible = on; },
+    setNight(on) {
+      wetMaterial.uniforms.daylight.value = on ? 0 : 1;
+      snow.material.color.setHex(on ? 0xd9e4ef : 0xe1ebf1);
+      snow.material.emissive.setHex(on ? 0x667381 : 0x283444);
+    },
+    setWeather(value) {
+      if (weather === value) return false;
+      weather = value;
+      wet.visible = value === 'rain' || value === 'mixed';
+      snow.visible = value === 'snow';
+      return true;
+    },
     reflect(scene, camera, widthPx, heightPx) {
       if (!wet.visible) return;
       const scale = Math.min(0.48, 660 / Math.max(widthPx, heightPx));

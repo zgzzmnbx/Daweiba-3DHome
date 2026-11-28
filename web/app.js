@@ -3,6 +3,7 @@ import { icon, hydrateIcons } from './icons.js';
 import { createViewer } from './viewer.js';
 import { drawings } from './drawings.js';
 import { createTurntable } from './turntable.js';
+import { createOutdoor } from './outdoor.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -59,7 +60,7 @@ const turntable = createTurntable({
   readAngle: () => viewer.azimuth(),
   setAngle: angle => viewer.rotateTo(angle),
   available: () => viewer && view === 'iso' && !document.hidden && !pointersDown.size &&
-    !$('details').open && !document.activeElement?.matches(textEditor),
+    !$('details').open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
   automatic: autoTurnEnabled,
   reducedMotion: () => reducedMotion.matches,
 });
@@ -78,6 +79,7 @@ function rememberAppearance(key, value) {
 }
 
 hydrateIcons();
+const outdoor = createOutdoor(sky => viewer?.setWeather(sky), () => turntable.activity());
 for (const room of rooms) {
   $('room-select').add(new Option(room.name, room.id));
   const shortcut = document.createElement('button');
@@ -189,6 +191,7 @@ function fallback() {
 async function initViewer() {
   try {
     viewer = await createViewer($('canvas-mount'), $('labels'), $('model-frame'), openRoom, focusDevice, fallback);
+    viewer.setWeather(outdoor.sky());
     $('model-status').hidden = true;
     showAppearance();
     viewer.select(activeRoom);
@@ -753,7 +756,7 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || $('details').open) return;
+  if (event.key !== 'Escape' || $('details').open || $('outdoor-card').hasAttribute('data-open')) return;
   if (clean) setClean(false);
   else if (!$('directory-card').hidden) {
     setDirectory(false);

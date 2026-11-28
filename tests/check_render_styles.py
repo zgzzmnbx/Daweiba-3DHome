@@ -9,8 +9,10 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from home import Demo
+from outdoor import Outdoor
 from server import make_server
 from test_household import serve
+from test_outdoor import disconnected
 
 
 def frame(page):
@@ -239,7 +241,7 @@ def check_night(browser, origin):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.on("request", lambda req: writes.append(req.url) if req.method == "POST" else None)
-    page.goto(origin + "/?style=studio&time=night")
+    page.goto(origin + "/?style=studio&time=night&weather=rain")
     night = page.get_by_role("button", name="夜景", exact=True)
     expect(night).to_be_enabled()
     expect(night).to_have_attribute("aria-pressed", "true")
@@ -296,7 +298,7 @@ def check_night(browser, origin):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as tmp, serve(make_server(0, Demo(Path(tmp) / "demo.db"))) as origin:
+    with tempfile.TemporaryDirectory() as tmp, serve(make_server(0, Demo(Path(tmp) / "demo.db"), outdoor=Outdoor(tmp, disconnected))) as origin:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge", args=["--no-proxy-server", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
             try:

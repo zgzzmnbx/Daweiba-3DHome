@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
 from home import SCENES, Assistant, ControlError, Demo, Household
+from outdoor import Outdoor
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -47,8 +48,9 @@ def accepts_gzip(header):
 class Handler(BaseHTTPRequestHandler):
     server_version = f"JulongPanel/{VERSION}"
 
-    def __init__(self, *args, home, public_origin, lan_origin, **kwargs):
+    def __init__(self, *args, home, outdoor, public_origin, lan_origin, **kwargs):
         self.home = home
+        self.outdoor = outdoor
         self.public_origin = public_origin
         self.lan_origin = lan_origin
         super().__init__(*args, **kwargs)
@@ -108,6 +110,10 @@ class Handler(BaseHTTPRequestHandler):
             )
         if path == "/api/home":
             return self.respond(200, self.home.snapshot())
+        if path == "/api/weather":
+            return self.respond(200, self.outdoor.weather())
+        if path == "/api/holidays":
+            return self.respond(200, self.outdoor.calendar())
         if path == "/floorplan.png":
             file = ROOT / "聚龙湾-A1-边户.png"
         else:
@@ -206,7 +212,7 @@ def lan_demo_origin(value):
     return f"http://{addr}{port}"
 
 
-def make_server(port, adapter, public_origin=None, *, lan_origin=None):
+def make_server(port, adapter, public_origin=None, *, lan_origin=None, outdoor=None):
     if public_origin is not None:
         if adapter.mode != "demo":
             raise ValueError("公网入口仅支持演示家庭")
@@ -215,7 +221,10 @@ def make_server(port, adapter, public_origin=None, *, lan_origin=None):
         if not public_origin:
             raise ValueError("局域网转发仅支持独立演示家庭")
         lan_origin = lan_demo_origin(lan_origin)
-    handler = partial(Handler, home=Household(adapter), public_origin=public_origin, lan_origin=lan_origin)
+    if outdoor is None:
+        directory = adapter.path.parent if isinstance(adapter, Demo) else ROOT / "local"
+        outdoor = Outdoor(directory)
+    handler = partial(Handler, home=Household(adapter), outdoor=outdoor, public_origin=public_origin, lan_origin=lan_origin)
     return PanelServer(("127.0.0.1", port), handler)
 
 

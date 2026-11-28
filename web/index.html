@@ -7,6 +7,7 @@
     <title>聚龙湾 · 智能家居沙盘</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/outdoor.css" />
     <script type="importmap">
       { "imports": { "three": "/vendor/three/three.module.min.js" } }
     </script>
@@ -59,6 +60,10 @@
         <div id="model-frame">
           <div id="source-plan" hidden></div>
           <span id="model-status" role="status">正在加载沙盘…</span>
+          <button id="outdoor-toggle" class="float-card" popovertarget="outdoor-card" aria-controls="outdoor-card" aria-expanded="false" aria-label="天气与节日" title="查看滨海新区天气与节日">
+            <span id="outside-icon"><i data-icon="cloud"></i></span><span id="outside-place">滨海新区</span><b id="outside-temp">—</b>
+            <span id="outside-next" hidden></span><span id="outside-preview" hidden></span><i data-icon="chevron"></i>
+          </button>
         </div>
 
         <div id="panel-host" hidden>
@@ -142,6 +147,24 @@
       </div>
       <button id="clean-exit" class="float-card" hidden><i data-icon="collapse"></i>退出净览</button>
       <div class="view-note"><small class="app-version" aria-label="版本 {{APP_VERSION}}">v{{APP_VERSION}}</small><span id="gesture-text"></span></div>
+      <section id="outdoor-card" class="float-card" popover="auto" aria-labelledby="outdoor-title">
+        <header class="outdoor-head"><h2 id="outdoor-title">天津市滨海新区</h2><button class="icon-btn" id="outdoor-close" popovertarget="outdoor-card" popovertargetaction="hide" aria-label="收起天气与节日"><i data-icon="x"></i></button></header>
+        <div class="outside-current"><span id="current-symbol"></span><strong id="current-temp">—</strong><div><b id="current-description">正在同步天气</b><small id="current-range"></small></div></div>
+        <p class="outdoor-source"><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a><span id="weather-stamp"></span></p>
+        <section id="precipitation-forecast" hidden><h3>未来 6 小时降水 <small>mm</small></h3><ol id="hourly-rain"></ol></section>
+        <section><h3>沙盘天气 <small id="weather-mode-note"></small></h3>
+          <div class="weather-modes" role="group" aria-label="沙盘天气">
+            <button data-sky="live" aria-pressed="true"><i data-icon="syncSky"></i>实况</button>
+            <button data-sky="clear" aria-pressed="false"><i data-icon="sun"></i>晴景</button>
+            <button data-sky="rain" aria-pressed="false"><i data-icon="rain"></i>下雨</button>
+            <button data-sky="snow" aria-pressed="false"><i data-icon="snow"></i>下雪</button>
+          </div>
+        </section>
+        <section class="holiday-section"><h3>节日提醒 <small id="calendar-date">北京时间</small></h3>
+          <ul id="holiday-list"><li>正在同步日历…</li></ul>
+          <p class="outdoor-source" id="holiday-source"></p>
+        </section>
+      </section>
     </main>
     <dialog id="details" aria-labelledby="dialog-title" closedby="any">
       <div class="dialog-head">
