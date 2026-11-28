@@ -1,0 +1,228 @@
+#ren-enter {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 9px;
+  color: var(--ink);
+  font-size: 11px;
+}
+#ren-enter:hover { background: var(--hover); }
+#ren-enter svg { width: 14px; height: 14px; }
+#workspace.clean #ren-enter { display: none; }
+#workspace[data-renovating] :is(.hud, .rain-air, #source-plan, #labels, #gesture-text) { visibility: hidden; opacity: 0; }
+#workspace[data-renovating] .view-note { z-index: 4; color: var(--muted); }
+#workspace[data-renview="plan"] #canvas-mount { visibility: hidden; }
+#workspace[data-renview="three"] #canvas-mount[hidden] { display: block !important; }
+#canvas-mount.ren-grabbing canvas { cursor: grabbing; }
+#renovation {
+  --ren-line: var(--card-border);
+  --ren-dim: var(--muted);
+  --ren-accent: var(--accent);
+  --ren-bg: var(--card);
+  --ren-input: var(--panel);
+  --ren-gap: clamp(9px, 1.5vw, 24px);
+  color: var(--ink);
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  grid-template: 'header header' auto 'stage panel' minmax(0,1fr) / minmax(0,1fr) clamp(300px,26vw,370px);
+  gap: var(--ren-gap);
+  padding: max(9px,var(--ren-gap),env(safe-area-inset-top)) max(var(--ren-gap),env(safe-area-inset-right))
+    max(24px,env(safe-area-inset-bottom)) max(var(--ren-gap),env(safe-area-inset-left));
+  pointer-events: none;
+}
+.ren-top {
+  grid-area: header;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+}
+.ren-brand { display: flex; align-items: center; gap: 10px; }
+.ren-brand i {
+  padding: 9px;
+  color: var(--ren-accent);
+  background: var(--selected);
+  border: 1px solid var(--ren-line);
+  border-radius: 9px;
+}
+.ren-brand i svg { width: 21px; height: 21px; }
+.ren-brand small { display: block; color: var(--ren-dim); font-size: 11px; }
+.ren-brand h2 { font-size: 22px; font-weight: 650; line-height: 1.28; }
+#renovation :is(button,select,summary,input) { pointer-events: auto; }
+#renovation :is(button,select) { min-height: 32px; }
+#renovation button, .ren-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--ren-line);
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: var(--raised);
+  white-space: nowrap;
+}
+#renovation button:hover:enabled { background: var(--hover); }
+#renovation button[aria-pressed="true"] { color: var(--ren-accent); background: var(--selected); border-color: var(--ren-line); }
+.ren-segment { padding: 4px; gap: 4px; background: var(--ren-bg); }
+#renovation .ren-segment button { border-color: transparent; background: none; }
+#renovation .ren-segment button[aria-pressed="true"] { background: var(--selected); }
+#renovation .ren-back { justify-self: end; background: var(--ren-bg); }
+#ren-stage {
+  grid-area: stage;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  outline-offset: -3px;
+}
+#renovation :focus-visible { outline: 2px solid var(--ren-accent); }
+.ren-camera { position: absolute; z-index: 1; left: 0; bottom: 0; display: flex; gap: 4px; padding: 4px; background: var(--ren-bg); border: 1px solid var(--ren-line); border-radius: 8px; }
+#renovation :is(input:not([type=range]),select) {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--ren-line);
+  border-radius: 6px;
+  background: var(--ren-input);
+  color: inherit;
+}
+.ren-camera select { max-width: 118px; }
+#ren-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ren-tag {
+  position: absolute;
+  display: grid;
+  gap: 0;
+  padding: 2px 6px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--ren-bg);
+  border: 1px solid var(--ren-line);
+  border-radius: 5px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.ren-tag small { color: var(--text); font: 10px/1.3 var(--mono); }
+.ren-tag.picked { z-index: 1; border-color: var(--ren-accent); color: var(--ren-accent); }
+.ren-tag.picked small { color: inherit; }
+#ren-plan {
+  width: 100%;
+  height: calc(100% - 16px);
+  overflow: hidden;
+  touch-action: none;
+  pointer-events: auto;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+#ren-plan:active { cursor: grabbing; }
+.rp-rooms polygon { fill: #282932; stroke: #5d5d6d; stroke-width: .02; }
+.rp-rooms polygon:nth-child(2n) { fill: #2c2d36; }
+.rp-walls, .rp-fixtures, .rp-dim, .rp-overlays { pointer-events: none; }
+.rp-fixtures rect { fill: #333440; stroke: #9797a7; stroke-width: .02; stroke-dasharray: .063 .040; }
+.rp-item { cursor: grab; }
+.rp-item .rp-foot { fill: #555768; fill-opacity: .9; stroke: #a9a9b8; stroke-width: .016; }
+.rp-item > g { pointer-events: none; fill: #898a9c; fill-opacity: .26; stroke: #a9a9b8; stroke-width: .014; }
+.rp-item.added .rp-foot { fill: var(--ren-accent); fill-opacity: .28; stroke: var(--ren-accent); stroke-width: .029; }
+.rp-item.picked .rp-foot { fill: var(--ren-accent); fill-opacity: .32; stroke: var(--ren-accent); stroke-width: .037; }
+.rp-item.conflict .rp-foot { fill: #a05451; stroke: #ff9a8d; }
+.rp-label text, #ren-plan .ren-dimension text { text-anchor: middle; fill: var(--ink); font-size: .18px; paint-order: stroke; stroke: #22232b; stroke-width: .043; stroke-linejoin: round; }
+.rp-label .rp-value, #ren-plan .ren-dimension text { fill: var(--text); font-family: var(--mono); font-size: .165px; }
+.rp-label.picked text { fill: var(--ren-accent); font-size: .20px; }
+.rp-inspected { fill: none; stroke: var(--ren-accent); stroke-width: .034; }
+.ren-dimension path { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ren-dimension text { text-anchor: middle; dominant-baseline: central; fill: currentColor; }
+.rp-dim { color: var(--text); }
+.rp-measurements, .ren-3d-dimensions, #ren-elevation, .ren-measure-elevation { color: var(--ren-accent); }
+#ren-plan .rp-measurements text { fill: var(--ren-accent); font-size: .19px; }
+.ren-3d-dimensions { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.ren-3d-dimensions text { font: 650 12px var(--mono); paint-order: stroke; stroke: #22232b; stroke-width: 3px; stroke-linejoin: round; }
+#ren-profile { margin-top: 6px; }
+#ren-elevation, .ren-measure-elevation { width: 100%; max-height: 155px; margin-top: 5px; background: var(--ren-input); border-radius: 6px; font: 11px var(--mono); }
+.ren-elevation-body { fill: currentColor; fill-opacity: .13; stroke: currentColor; stroke-width: 1; }
+.ren-ground { stroke: #6d6e7b; stroke-width: 1; stroke-dasharray: 3 3; }
+#ren-panel {
+  grid-area: panel;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: auto;
+  background: var(--ren-bg);
+  border: 1px solid var(--ren-line);
+  border-radius: 12px;
+  box-shadow: 0 14px 38px #10111675;
+}
+.ren-preset { padding: 12px 13px 10px; }
+.ren-preset header, .ren-sub, #ren-panel footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#ren-panel h3 { font-size: 14px; font-weight: 650; }
+.ren-preset small, .ren-sub small, #ren-position small, #ren-panel footer { font-size: 11px; color: var(--ren-dim); }
+#ren-save-state { margin-left: auto; }
+#ren-save-state[data-dirty] { color: var(--warn); }
+#renovation #ren-collapse { min-height: 25px; padding: 1px 7px; font-size: 11px; }
+.ren-preset-select, .ren-items { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px; margin-top: 10px; }
+#renovation .ren-primary { background: var(--action); color: #fff; border-color: var(--action); font-weight: 650; }
+#renovation .ren-primary:hover { filter: brightness(1.15); background: var(--action); }
+#ren-files { margin-top: 8px; }
+#ren-panel summary { cursor: pointer; color: var(--text); font-size: 12px; }
+#ren-files label, .ren-name { display: grid; gap: 3px; margin: 8px 0; color: var(--ren-dim); font-size: 12px; }
+.ren-file-actions { display: flex; gap: 6px; margin-bottom: 4px; }
+.ren-tabs { display: flex; gap: 5px; padding: 7px 13px; border-block: 1px solid var(--ren-line); }
+.ren-tabs button { flex: 1; }
+.ren-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; padding: 11px 13px 13px; }
+.ren-items { margin-top: 0; }
+#ren-properties { padding: 7px 0; }
+.ren-sub { margin-top: 13px; margin-bottom: 5px; }
+.ren-axis { display: grid; grid-template-columns: 21px minmax(0,1fr) 80px; align-items: center; gap: 8px; margin: 6px 0; }
+.ren-axis input[type="range"] { width: 100%; min-width: 0; accent-color: var(--ren-accent); }
+.ren-axis input[type="number"], .ren-positions input { font: 13px/1.4 var(--mono); }
+.ren-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 12px 0 9px; }
+#ren-delete { color: #ffc1b9; }
+#ren-position { border-block: 1px solid var(--ren-line); padding: 6px 0; }
+#ren-room { float: right; color: var(--ren-accent); }
+.ren-positions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 6px 0; color: var(--ren-dim); font-size: 11px; }
+#ren-fit { color: var(--green); padding: 6px 8px; margin-top: 9px; background: var(--raised); border-radius: 5px; font-size: 12px; overflow-wrap: anywhere; }
+#ren-fit[data-warning] { color: #ffd1b0; background: #3a2a2b; }
+#ren-panel footer { justify-content: flex-start; padding: 7px 13px; border-top: 1px solid var(--ren-line); }
+#ren-panel footer svg { width: 12px; height: 12px; }
+#ren-panel[data-folded] { align-self: start; }
+#ren-panel[data-folded] :is(.ren-tabs,.ren-scroll,footer,#ren-files,.ren-preset-select) { display: none; }
+#ren-list h4 { margin: 12px 0 5px; font-size: 11px; color: var(--ren-accent); }
+#renovation #ren-list button { display: flex; width: 100%; min-height: 31px; justify-content: space-between; gap: 4px; margin: 3px 0; padding-inline: 7px; font-size: 12px; text-align: left; }
+#ren-list button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#ren-list button small { flex-shrink: 0; color: var(--ren-dim); font: 10px var(--mono); }
+#ren-measure-detail { padding: 8px 9px; margin-top: 7px; background: var(--raised); border-radius: 6px; }
+#ren-measure-detail p { font-size: 12px; color: var(--text); }
+@media (max-width: 720px) {
+  #renovation { grid-template: 'header' auto 'stage' minmax(138px,1fr) 'panel' minmax(150px,1.12fr) / minmax(0,1fr); gap: 7px; }
+  .ren-brand small, .ren-back span { display: none; }
+  .ren-brand { gap: 4px; }
+  .ren-brand i { padding: 4px; }
+  .ren-brand i svg { width: 15px; height: 15px; }
+  .ren-brand h2 { font-size: 14px; white-space: nowrap; }
+  .ren-top { gap: 4px; }
+  #renovation .ren-segment button { padding-inline: 5px; font-size: 12px; }
+  #renovation .ren-segment button i { display: none; }
+  #ren-panel { border-radius: 8px; }
+  .ren-preset { padding: 5px 8px; }
+  .ren-preset-select { margin-top: 4px; }
+  #ren-files { margin-top: 4px; }
+  .ren-tabs { padding: 4px 8px; }
+  .ren-scroll { padding: 7px 8px; }
+  #ren-panel footer { padding: 3px 8px; }
+  .ren-tag { font-size: 8px; padding: 1px 3px; }
+  .ren-tag small { font-size: 7px; }
+  .ren-3d-dimensions text { font-size: 10px; }
+  #renovation:has(#ren-panel[data-folded]) { grid-template-rows: auto minmax(0,1fr) auto; }
+}
+@media (max-width: 425px) {
+  #ren-enter { top: 39px; }
+}
+@media (max-height: 490px) and (min-width: 500px) {
+  #renovation { grid-template: 'header header' auto 'stage panel' minmax(0,1fr) / minmax(0,1fr) 285px; }
+}

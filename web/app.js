@@ -23,6 +23,7 @@ let data = null,
   labels = false,
   full = false,
   pins = false;
+let renovation = null, openingRenovation = false;
 const narrowLayout = matchMedia('(max-width: 900px) and (orientation: portrait), (max-width: 620px)');
 const panelButtons = [...document.querySelectorAll('[data-panel]')];
 let activePanel = null,
@@ -62,7 +63,7 @@ function autoTurnEnabled() {
 const turntable = createTurntable({
   readAngle: () => viewer.azimuth(),
   setAngle: angle => viewer.rotateTo(angle),
-  available: () => viewer && isOrbitView(view) && !document.hidden && !pointersDown.size && !$('workspace').hasAttribute('data-monitor-overlay') &&
+  available: () => viewer && isOrbitView(view) && !renovation?.active && !document.hidden && !pointersDown.size && !$('workspace').hasAttribute('data-monitor-overlay') &&
     !$('details').open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
   automatic: autoTurnEnabled,
   reducedMotion: () => reducedMotion.matches,
@@ -194,6 +195,7 @@ function fallback() {
   $('model-status').hidden = true;
   setView('plan');
   $('gesture-text').textContent = '三维不可用 · 点选实户图切换房间';
+  renovation?.viewerChanged();
 }
 async function initViewer() {
   try {
@@ -204,10 +206,41 @@ async function initViewer() {
     viewer.select(activeRoom);
     viewer.update(data?.devices || []);
     setView(view);
+    renovation?.viewerChanged();
   } catch (error) {
     console.warn('三维视图未能加载', error);
     fallback();
   }
+}
+async function openRenovation() {
+  if (openingRenovation || renovation?.active) return;
+  openingRenovation = true;
+  try {
+    if (!renovation) {
+      const { createRenovation } = await import('./renovation.js');
+      renovation = createRenovation(() => viewer, notice, closeRenovation);
+    }
+    const weather = $('outdoor-card');
+    if (weather.hasAttribute('data-open')) {
+      if (weather.hidePopover) weather.hidePopover();
+      else $('outdoor-close').click();
+    }
+    setDirectory(false);
+    renovation.open();
+    turntable.activity();
+  } catch (error) {
+    console.warn('装修模式未能打开', error);
+    renovation?.close();
+    notice('装修模式加载失败，请重试');
+  } finally {
+    openingRenovation = false;
+  }
+}
+function closeRenovation() {
+  if (!renovation?.active) return;
+  renovation.close();
+  $('ren-enter').focus({ preventScroll:true });
+  turntable.activity();
 }
 function focusDevice(id) {
   const device = data?.devices.find((item) => item.id === id);
@@ -704,10 +737,12 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('.tools-region') && $('tools-toggle').getAttribute('aria-expanded') === 'true') setTools(false);
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
+  if (renovation?.active) return;
   if (b.dataset.panel) setPanel(b.dataset.panel === activePanel ? null : b.dataset.panel, true);
   else if (b.hasAttribute('data-close-panel')) setPanel(null, true);
   else if (b.id === 'directory-toggle') setDirectory($('directory-card').hidden);
   else if (b.id === 'tools-toggle') setTools(b.getAttribute('aria-expanded') !== 'true');
+  else if (b.id === 'ren-enter') openRenovation();
   else if (b.id === 'clean-enter' || b.id === 'clean-exit') setClean(!clean);
   else if (b.dataset.view) {
     setView(b.dataset.view);
@@ -777,6 +812,10 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('keydown', (event) => {
+  if (renovation?.active) {
+    if (event.key === 'Escape' && event.target.type !== 'search') closeRenovation();
+    return;
+  }
   if (event.key !== 'Escape' || $('details').open || $('outdoor-card').hasAttribute('data-open')) return;
   if (clean) setClean(false);
   else if (!$('directory-card').hidden) {
@@ -803,4 +842,5 @@ showAppearance();
 setView(view);
 sync(true);
 initViewer();
+if (new URLSearchParams(location.search).get('mode') === 'renovation') openRenovation();
 setInterval(() => sync(), 8000);

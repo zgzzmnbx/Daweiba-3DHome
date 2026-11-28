@@ -63,6 +63,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   const exhibit = createExhibit(renderer);
   scene.add(exhibit.root);
   const guides = createAssemblyGuides(scene, labelLayer);
+  let edit = null, editFrame = null, prior = null;
   apartment.root.traverse(object => {
     if (object.isMesh && !object.material.transparent) object.layers.enable(2);
   });
@@ -153,6 +154,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     exhibit.reflect(scene, camera, width, height);
     renderer.render(scene, camera);
     ink.draw();
+    if (edit) { edit.project(width,height,safeArea); return; }
     guides.project(spread, camera, width, height, safeArea);
     for (const room of rooms) {
       const label = labels.get(room.id),
@@ -183,7 +185,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   }
   function resize() {
     const r = mount.getBoundingClientRect();
-    const safe = frame.getBoundingClientRect();
+    const safe = (editFrame || frame).getBoundingClientRect();
     if (!r.width || !r.height || safe.width < 1 || safe.height < 1) return;
     if (r.width !== width || r.height !== height) {
       width = r.width;
@@ -339,7 +341,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 &&
       down.button === 0 && e.button === 0;
     down = null;
-    if (!click) return;
+    if (!click || edit) return;
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(
       new T.Vector2((2 * (e.clientX - r.left)) / r.width - 1, 1 - (2 * (e.clientY - r.top)) / r.height),
@@ -371,6 +373,31 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   reset();
   select(activeId);
   return {
+    beginLayout(safe, createScene) {
+      if (edit) return;
+      prior = {mode,shown,pose:cameraPose(),spread,fullWalls,portraitAngle,assembledPose};
+      stopTravel(); stopFold();
+      mode = 'iso'; shown = true; fullWalls = false; editFrame = safe;
+      apartment.setFull(false); apartment.setEditing(true); setSpread(0);
+      selectedSurface.visible = outline.visible = false;
+      edit = createScene(apartment,mount,camera,redraw);
+      layout.observe(safe); reset(); renderer.shadowMap.needsUpdate = true; redraw();
+    },
+    updateLayout(items,selected,marks,warning) {
+      if (!edit) return;
+      edit.sync(items,selected,marks,warning);
+      renderer.shadowMap.needsUpdate = true;
+    },
+    resizeLayout: resize,
+    endLayout() {
+      if (!edit) return;
+      const current = edit; edit = null; current.dispose(); layout.unobserve(editFrame); editFrame = null;
+      ({mode,shown,fullWalls,portraitAngle,assembledPose} = prior);
+      apartment.setEditing(false); apartment.setFull(fullWalls); setSpread(prior.spread);
+      selectedSurface.visible = outline.visible = true; control.enableRotate = mode !== 'top';
+      placeCamera(prior.pose,prior.pose,1); prior = null;
+      renderer.shadowMap.needsUpdate = true; resize(); redraw();
+    },
     select,
     reset,
     focusRoom,

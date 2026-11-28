@@ -1,4 +1,5 @@
 const paths = {
+  ruler: '<path d="m3 15 12-12 6 6L9 21zM7 12l2 2m1-5 3 3m0-6 2 2"/>',
   signal: '<path d="M2 13h4l3-8 5 14 3-8h5"/>',
   network: '<rect x="9" y="3" width="6" height="5" rx="1"/><path d="M12 8v5m-7 4v-4h14v4"/><rect x="2" y="17" width="6" height="4" rx="1"/><rect x="16" y="17" width="6" height="4" rx="1"/>',
   terminal: '<path d="m4 6 6 6-6 6m9 0h7"/>',

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/outdoor.css" />
     <link rel="stylesheet" href="/monitor.css" />
+    <link rel="stylesheet" href="/renovation.css" />
     <script type="importmap">
       { "imports": { "three": "/vendor/three/three.module.min.js" } }
     </script>
@@ -59,6 +60,7 @@
         </header>
 
         <div id="model-frame">
+          <button id="ren-enter" class="float-card" aria-label="进入装修模式" aria-controls="renovation"><i data-icon="ruler"></i>装修模式</button>
           <div id="source-plan" hidden></div>
           <span id="model-status" role="status">正在加载沙盘…</span>
           <button id="outdoor-toggle" class="float-card" popovertarget="outdoor-card" aria-controls="outdoor-card" aria-expanded="false" aria-label="天气与节日" title="查看滨海新区天气与节日">
@@ -193,6 +195,61 @@
         </div>
       </div>
       <button id="clean-exit" class="float-card" hidden><i data-icon="collapse"></i>退出净览</button>
+      <section id="renovation" aria-labelledby="ren-title" hidden>
+        <header class="ren-top">
+          <div class="ren-brand"><i data-icon="ruler"></i><div><small>聚龙湾 · A1 镜像户型</small><h2 id="ren-title">装修模式</h2></div></div>
+          <div class="ren-segment" role="group" aria-label="装修视图">
+            <button id="ren-three" aria-pressed="false"><i data-icon="cube"></i>三维沙盘</button>
+            <button id="ren-flat" aria-pressed="true"><i data-icon="plan"></i>尺寸平面</button>
+          </div>
+          <button id="ren-exit" class="ren-back" aria-label="退出装修模式"><i data-icon="x"></i><span>退出装修</span></button>
+        </header>
+        <div id="ren-stage" tabindex="0" role="region" aria-label="家具布置区，方向键移动所选物件，按住 Shift 每次移动十厘米">
+          <svg id="ren-plan" tabindex="0" role="group" aria-label="镜像尺寸平面，可拖动物件或使用方向键移动" hidden></svg>
+          <div class="ren-camera">
+            <select id="ren-marks" aria-label="沙盘尺寸标注"><option value="rooms">房间尺寸</option><option value="items">物件尺寸</option><option value="off">仅选中项</option></select>
+            <button id="ren-minus" aria-label="缩小装修视图">−</button><button id="ren-plus" aria-label="放大装修视图">+</button>
+            <button id="ren-reset" aria-label="复位装修视图"><i data-icon="frame"></i></button>
+          </div>
+        </div>
+        <div id="ren-tags" aria-hidden="true"></div>
+        <aside id="ren-panel" aria-label="装修方案与物件">
+          <div class="ren-preset">
+            <header><h3>布置预设</h3><small id="ren-save-state">原始布置</small><button id="ren-collapse" aria-expanded="true" aria-label="收起装修面板">收起</button></header>
+            <div class="ren-preset-select"><select id="ren-presets" aria-label="选择布置预设"></select><button id="ren-save" class="ren-primary">保存预设</button></div>
+            <details id="ren-files"><summary>预设名称与文件</summary><label>预设名称<input id="ren-preset-name" maxlength="60" autocomplete="off"></label>
+              <div class="ren-file-actions"><button id="ren-export">导出方案</button><button id="ren-import">导入方案</button><input type="file" id="ren-file" accept=".json,application/json" hidden></div>
+              <small>预设保存在此浏览器。可用文件在内外网或设备间转移。</small>
+            </details>
+          </div>
+          <div class="ren-tabs" role="group" aria-label="装修面板">
+            <button id="ren-edit-tab" aria-pressed="true">物件编辑</button><button id="ren-size-tab" aria-pressed="false">全屋尺寸</button>
+          </div>
+          <div class="ren-scroll">
+            <section id="ren-editor">
+              <div class="ren-items"><select id="ren-items" aria-label="选择家具或占位物件"></select><button id="ren-add"><i data-icon="plus"></i>添加物件</button></div>
+              <div id="ren-properties">
+                <label class="ren-name">物件名称<input id="ren-name" maxlength="60" autocomplete="off"></label>
+                <header class="ren-sub"><h3>占用尺寸</h3><small>厘米 cm</small></header>
+                <div id="ren-sizes"></div>
+                <details id="ren-profile"><summary>长高立面</summary>
+                  <svg id="ren-elevation" viewBox="0 0 235 139" role="img" aria-label="物件长高立面图"></svg>
+                </details>
+                <div class="ren-actions"><button id="ren-turn">转 90°</button><button id="ren-copy">复制</button><button id="ren-delete">删除</button></div>
+                <details id="ren-position"><summary>精确位置 <span id="ren-room"></span></summary>
+                  <div class="ren-positions"><label>横向 X <input id="ren-x" type="number" step=".1" min="0" max="940"></label><label>纵向 Z <input id="ren-z" type="number" step=".1" min="0" max="885"></label><label>离地 <input id="ren-base" type="number" step=".1" min="0" max="2000"></label></div>
+                  <small>中心坐标从实户图左上角量起，单位 cm。方向键微调 1 cm，Shift 加快至 10 cm。</small>
+                </details>
+                <div id="ren-fit" role="status"></div>
+              </div>
+              <button id="ren-undo" disabled>撤销上一步</button>
+            </section>
+            <section id="ren-measures" hidden><input id="ren-search" type="search" placeholder="查房间、物件或构件" aria-label="搜索全屋尺寸"><div id="ren-measure-detail" hidden></div><div id="ren-list"></div></section>
+          </div>
+          <footer><i data-icon="ruler"></i><span>房间按图标定 · 原有物件为模型估算</span></footer>
+        </aside>
+        <span class="sr" aria-live="polite" id="ren-live"></span>
+      </section>
       <div class="view-note"><small class="app-version" aria-label="版本 {{APP_VERSION}}">v{{APP_VERSION}}</small><span id="gesture-text"></span></div>
       <section id="outdoor-card" class="float-card" popover="auto" aria-labelledby="outdoor-title">
         <header class="outdoor-head"><h2 id="outdoor-title">天津市滨海新区</h2><button class="icon-btn" id="outdoor-close" popovertarget="outdoor-card" popovertargetaction="hide" aria-label="收起天气与节日"><i data-icon="x"></i></button></header>

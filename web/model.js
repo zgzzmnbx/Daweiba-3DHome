@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from './vendor/three/RoundedBoxGeometry.js';
-import { homeFrame, referencePlan } from './plan.js';
+import { curtainRails, homeFrame, referencePlan } from './plan.js';
 import { createRoomLighting } from './room-lights.js';
 
 const { footprint, furniture, rooms, walls } = referencePlan;
@@ -84,10 +84,20 @@ class Parts {
     const local = new T.Matrix4().compose(new T.Vector3(x, y, z), q, new T.Vector3(w, h, d));
     this.batches.get(key).transforms.push(this.frame.clone().multiply(local));
   }
-  finish() {
+  bounds() {
+    const box = new T.Box3(), vertex = new T.Vector3();
+    for (const { type, transforms } of this.batches.values()) {
+      const points = geometries[type].attributes.position;
+      for (const matrix of transforms) {
+        for (let i = 0; i < points.count; i++) box.expandByPoint(vertex.fromBufferAttribute(points, i).applyMatrix4(matrix));
+      }
+    }
+    return box;
+  }
+  finish(materials = this.finishes) {
     const group = new T.Group();
     for (const { type, finish, transforms } of this.batches.values()) {
-      const mesh = new T.InstancedMesh(geometries[type], this.finishes[finish], transforms.length);
+      const mesh = new T.InstancedMesh(geometries[type], materials[finish], transforms.length);
       transforms.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -227,7 +237,7 @@ export function makeWalls(full, materials = makeMaterials()) {
   return parts.finish();
 }
 
-function furnish(parts, kind, w, d, room, emitters) {
+function furnish(parts, kind, w, d, room, emitters, withPendant = true) {
   const put = (...args) => parts.part(...args);
   const box = (mat, x, y, z, ww, hh, dd, ...rot) => put('eased', mat, x, y, z, ww, hh, dd, ...rot);
   const soft = (mat, x, y, z, ww, hh, dd, ...rot) => put('cushion', mat, x, y, z, ww, hh, dd, ...rot);
@@ -235,11 +245,21 @@ function furnish(parts, kind, w, d, room, emitters) {
   const emitter = (x, y, z, size) => {
     emitters.push({ room, position: new T.Vector3(x, y, z).applyMatrix4(parts.frame), size });
   };
+  function pendant() {
+    cylinder('brass', 0, 2.24, 0, 0.12, 0.032);
+    cylinder('metal', 0, 1.98, 0, 0.013, 0.50);
+    put('shade', 'brass', 0, 1.65, 0, 0.47, 0.24, 0.47);
+    put('ball', 'opal', 0, 1.545, 0, 0.44, 0.09, 0.44);
+    emitter(0, 1.54, 0, 0.83);
+  }
   const legs = (h, inset = 0.08) => {
     for (const x of [-w / 2 + inset, w / 2 - inset])
       for (const z of [-d / 2 + inset, d / 2 - inset]) box('ash', x, h / 2, z, 0.042, h, 0.042);
   };
   switch (kind) {
+    case 'pendant':
+      pendant();
+      break;
     case 'rug':
       box('rug', 0, 0.014, 0, w, 0.022, d);
       box('rugField', 0, 0.025, 0, w - 0.055, 0.006, d - 0.055);
@@ -280,11 +300,7 @@ function furnish(parts, kind, w, d, room, emitters) {
         cylinder('ash', -0.13, h + 0.085, 0.29, 0.12, 0.09);
       }
       if (kind === 'table') {
-        cylinder('brass', 0, 2.24, 0, 0.12, 0.032);
-        cylinder('metal', 0, 1.98, 0, 0.013, 0.50);
-        put('shade', 'brass', 0, 1.65, 0, 0.47, 0.24, 0.47);
-        put('ball', 'opal', 0, 1.545, 0, 0.44, 0.09, 0.44);
-        emitter(0, 1.54, 0, 0.83);
+        if (withPendant) pendant();
         box('linen', 0, h + 0.04, 0, w * 0.32, 0.009, d * 0.92);
         for (const side of [-1, 1]) {
           cylinder('porcelain', side * w * 0.28, h + 0.052, -d * 0.18, 0.19, 0.017);
@@ -459,23 +475,35 @@ function furnish(parts, kind, w, d, room, emitters) {
   }
 }
 
-function ledges(parts) {
-  for (const [x, z, w, d] of referencePlan.ledges) {
-    parts.part('block', 'edge', x, -0.08, z, w, 0.11, d);
-    for (const side of [-1, 1])
-      parts.part('block', 'chalk', x + side * (w / 2 - 0.025), 0.08, z, 0.05, 0.24, d);
-    parts.part('block', 'chalk', x, 0.08, z + d / 2 - 0.025, w, 0.24, 0.05);
+function eachFixedFixture(visit) {
+  for (const [x, z, angle] of [[0.28, 5.18, 90], [9.12, 5.09, -90]]) {
+    visit('壁挂空调', x, z, angle, parts => {
+      parts.part('cushion', 'chalk', 0, 0.83, 0, 0.81, 0.24, 0.2);
+      parts.part('eased', 'ash', 0, 0.758, 0.092, 0.68, 0.028, 0.014);
+      parts.part('eased', 'glass', 0.28, 0.85, 0.1, 0.075, 0.022, 0.01);
+    });
+  }
+  for (const [cx, cz, w, d] of referencePlan.ledges) {
+    visit('窗外设备平台', cx, cz, 0, parts => {
+      parts.part('block', 'edge', 0, -0.08, 0, w, 0.11, d);
+      for (const side of [-1, 1])
+        parts.part('block', 'chalk', side * (w / 2 - 0.025), 0.08, 0, 0.05, 0.24, d);
+      parts.part('block', 'chalk', 0, 0.08, d / 2 - 0.025, w, 0.24, 0.05);
+    });
     if (w < 0.4) continue;
-    const unitW = Math.min(w * 0.77, 0.9),
-      unitD = Math.min(d * 0.62, 0.52);
-    parts.part('eased', 'body', x, 0.25, z, unitW, 0.49, unitD);
-    parts.part('eased', 'ash', x, 0.27, z + unitD / 2, unitW * 0.84, 0.31, 0.021);
-    for (let i = 0; i < 6; i++)
-      parts.part('block', 'chalk', x, 0.14 + i * 0.05, z + unitD / 2 + 0.015, unitW * 0.85, 0.016, 0.018);
+    visit('空调室外机', cx, cz, 0, parts => {
+      const unitW = Math.min(w * 0.77, 0.9), unitD = Math.min(d * 0.62, 0.52);
+      parts.part('eased', 'body', 0, 0.25, 0, unitW, 0.49, unitD);
+      parts.part('eased', 'ash', 0, 0.27, unitD / 2, unitW * 0.84, 0.31, 0.021);
+      for (let i = 0; i < 6; i++)
+        parts.part('block', 'chalk', 0, 0.14 + i * 0.05, unitD / 2 + 0.015, unitW * 0.85, 0.016, 0.018);
+    });
   }
   // Glazed folding partition at the kitchen entrance, shown stacked open.
-  for (let i = 0; i < 3; i++)
-    parts.part('eased', 'glass', 3.03 + i * 0.13, 0.34, 2.12, 0.2, 0.65, 0.031, 0, i % 2 ? 40 : -40);
+  visit('厨房折叠隔断（收起）', 3.16, 2.12, 0, parts => {
+    for (let i = -1; i <= 1; i++)
+      parts.part('eased', 'glass', i * 0.13, 0.34, 0, 0.2, 0.65, 0.031, 0, i === 0 ? 40 : -40);
+  });
 }
 
 function curtain(x, z, width, materials) {
@@ -535,18 +563,58 @@ export function buildFurnishings(materials = makeMaterials()) {
 
 export function buildWallFixtures(materials = makeMaterials()) {
   const parts = new Parts(materials);
-  for (const [x, z, angle] of [
-    [0.28, 5.18, 90],
-    [9.12, 5.09, -90],
-  ]) {
-    parts.at(x, 0.7, z, angle, () => {
-      parts.part('cushion', 'chalk', 0, 0.13, 0, 0.81, 0.24, 0.2);
-      parts.part('eased', 'ash', 0, 0.058, 0.092, 0.68, 0.028, 0.014);
-      parts.part('eased', 'glass', 0.28, 0.15, 0.1, 0.075, 0.022, 0.01);
-    });
-  }
-  ledges(parts);
+  eachFixedFixture((name, x, z, angle, draw) => parts.at(x, 0, z, angle, () => draw(parts)));
   return parts.finish();
+}
+
+const furnitureNames = {
+  rug: '地毯', sofa: '三人沙发', lounge: '休闲椅', coffee: '茶几组合', media: '电视柜组合', side: '边几',
+  table: '餐桌组合', pendant: '餐吊灯', chair: '椅子', bench: '换鞋凳', counter: '橱柜', sink: '水槽龙头',
+  hob: '灶具', fridge: '冰箱', toilet: '坐便器', vanity: '浴室柜', shower: '淋浴区',
+  desk: '书桌', daybed: '榻榻米', shelf: '书架', bed: '床', wardrobe: '衣柜', stool: '圆凳', washer: '洗衣机', plant: '盆栽',
+};
+let renovationKit;
+export function getRenovationKit() {
+  if (renovationKit) return renovationKit;
+  const templates = new Map(), fixed = [], counts = new Map();
+  const cm = n => Math.round(n * 1000) / 10;
+  function measure(x, z, a, parts) {
+    const bounds = parts.bounds(), center = bounds.getCenter(new T.Vector3()), size = bounds.getSize(new T.Vector3());
+    const at = center.clone().applyAxisAngle(axisY, radians(a));
+    return { center, bottom: bounds.min.y, size, values: {
+      x: cm(homeFrame.offsetX + homeFrame.scaleX * (x + at.x)), z: cm(z + at.z), a: (a + 360) % 360,
+      l: cm(size.x), w: cm(size.z), h: cm(size.y), base: cm(bounds.min.y),
+    } };
+  }
+  function register(room, kind, x, z, a, w, d) {
+    const key = room + '-' + kind, ordinal = (counts.get(key) || 0) + 1;
+    counts.set(key, ordinal);
+    const id = key + '-' + ordinal, parts = new Parts();
+    furnish(parts, kind, w, d, room, [], false);
+    const { center, bottom, size, values } = measure(x, z, a, parts);
+    let name = furnitureNames[kind];
+    if (kind === 'side' && w > .45) name = '边几与台灯';
+    if (kind === 'desk' && w > 1) name = '书桌与电脑';
+    const item = { id, template: id, name: name + (ordinal > 1 ? ' ' + ordinal : ''), ...values };
+    templates.set(id, { item, kind, room, create(materials) {
+      const geometry = parts.finish(materials);
+      geometry.position.set(-center.x, -bottom, -center.z);
+      const group = new T.Group();
+      group.add(geometry);
+      return group;
+    }, size });
+  }
+  for (const row of furniture) {
+    register(...row);
+    if (row[1] === 'table') register(row[0], 'pendant', ...row.slice(2));
+  }
+  eachFixedFixture((name, x, z, a, draw) => {
+    const parts = new Parts();
+    draw(parts);
+    fixed.push({ name, ...measure(x, z, a, parts).values });
+  });
+  renovationKit = { templates, fixed };
+  return renovationKit;
 }
 
 export function buildApartment(manager) {
@@ -622,10 +690,7 @@ export function buildApartment(manager) {
     full = makeWalls(true, materials);
   full.visible = false;
   layers.shell.add(cut, full, buildWallFixtures(materials));
-  const curtains = {
-    living: curtain(0.67, 8.61, 2.36, materials),
-    master: curtain(7.55, 7.61, 1.44, materials),
-  };
+  const curtains = Object.fromEntries(Object.entries(curtainRails).map(([room, args]) => [room, curtain(...args, materials)]));
   Object.values(curtains).forEach((c) => {
     c.set(65);
     layers.shell.add(c.left, c.right);
@@ -656,12 +721,20 @@ export function buildApartment(manager) {
     layers.floor.add(light);
     glows[room.id] = light;
   }
+  let editing = false, separation = 0;
   return {
     root,
+    interior,
+    setEditing(value) {
+      editing = value;
+      layers.furniture.visible = !value;
+      bareMix.value = value ? 1 : T.MathUtils.smoothstep(separation, 0, 0.36);
+    },
     setSpread(fraction) {
+      separation = fraction;
       layers.furniture.position.y = layerRise.furniture * fraction;
       layers.shell.position.y = layerRise.shell * fraction;
-      bareMix.value = T.MathUtils.smoothstep(fraction, 0, 0.36);
+      bareMix.value = editing ? 1 : T.MathUtils.smoothstep(fraction, 0, 0.36);
     },
     setNight(on) {
       lighting.setNight(on);

@@ -6,15 +6,15 @@
   --meter-muted: #9aafba;
   --meter-line: #324653;
 }
-#workspace[data-monitor="open"]:not(.flat, .clean) {
+#workspace[data-monitor="open"]:not(.flat, .clean, [data-renovating]) {
   --card: rgb(17 27 37 / 95%);
   --card-border: rgb(111 169 185 / 29%);
   background: radial-gradient(ellipse at 53% 40%, #293e4a 0%, #182a35 42%, #0a1521 75%, #080e18 100%);
 }
-#workspace[data-monitor="open"][data-time="night"]:not(.flat, .clean) {
+#workspace[data-monitor="open"][data-time="night"]:not(.flat, .clean, [data-renovating]) {
   background: radial-gradient(ellipse at 55% 49%, #263546 0%, #161f31 45%, #0a1321 71%, #060d17);
 }
-#workspace[data-monitor="open"]:not(.flat, .clean)::before {
+#workspace[data-monitor="open"]:not(.flat, .clean, [data-renovating])::before {
   content: "";
   position: absolute;
   inset: 0;

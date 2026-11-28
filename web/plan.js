@@ -231,6 +231,7 @@ const ledges = [
   [6.61, 8.2, 1.61, 0.66],
   [9.23, 8.42, 0.37, 1.14],
 ];
+export const curtainRails = { living: [0.67, 8.61, 2.36], master: [7.55, 7.61, 1.44] };
 export const referencePlan = { footprint: sourceFootprint, rooms: sourceRooms, walls, furniture, ledges };
 
 // xHome = width - xReference. Use the same transform for scene geometry,
@@ -246,15 +247,12 @@ export const anchors = Object.fromEntries(
   Object.entries(sourceAnchors).map(([id, [x, y, z]]) => [id, [homeX(x), y, z]]),
 );
 
-export function roomAt(x, z) {
-  return rooms.find((room) => {
-    const points = room.polygon;
-    let inside = false;
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-      const [ax, az] = points[i],
-        [bx, bz] = points[j];
-      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
-    }
-    return inside;
-  });
+export function containsPoint(points, x, z) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [ax, az] = points[i], [bx, bz] = points[j];
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+  }
+  return inside;
 }
+export const roomAt = (x, z) => rooms.find(room => containsPoint(room.polygon, x, z));

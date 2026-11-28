@@ -110,7 +110,7 @@ button svg, i svg, .icon svg {
   background: radial-gradient(ellipse at 44% 43%, #464852 0%, #32333d 46%, #242530 76%, #1b1d26 100%);
 }
 
-#workspace[data-time="night"]:not(.flat) {
+#workspace[data-time="night"]:not(.flat:not([data-renovating])) {
   --card: rgb(23 23 33 / 95%);
   --card-border: rgb(206 181 152 / 23%);
   --action: #94724e;
@@ -119,7 +119,7 @@ button svg, i svg, .icon svg {
   background: radial-gradient(ellipse at 47% 50%, #39303c 0%, #252330 34%, #151624 66%, #0c0e18 100%);
 }
 
-#workspace.flat {
+#workspace.flat:not([data-renovating]) {
   background: radial-gradient(ellipse at center, #f0f0ed, #dcddda);
 }
 

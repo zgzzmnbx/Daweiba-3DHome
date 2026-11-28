@@ -10,7 +10,7 @@ const points = (polygon) => polygon.map((p) => p.join(',')).join(' ');
 const line = (g, x1, y1, x2, y2, attrs = {}) => element(g, 'line', { x1, y1, x2, y2, ...attrs });
 const rect = (g, x, y, width, height, attrs = {}) => element(g, 'rect', { x, y, width, height, ...attrs });
 
-function drawWall(layer, wall) {
+export function drawWall(layer, wall) {
   const transform = wall.axis === 'x' ? 'translate(0,' + wall.at + ')' : 'matrix(0 1 1 0 ' + wall.at + ' 0)';
   const g = element(layer, 'g', { transform });
   const solid = (a, b) => line(g, a, 0, b, 0, { stroke: '#3e4952', 'stroke-width': wall.width });
@@ -38,7 +38,7 @@ function drawWall(layer, wall) {
   solid(start, wall.b);
 }
 
-function drawFurniture(layer, [, kind, x, z, angle, w, d]) {
+export function drawFurniture(layer, [, kind, x, z, angle, w, d]) {
   const g = element(layer, 'g', { transform: 'translate(' + x + ' ' + z + ') rotate(' + -angle + ')' });
   if (kind === 'plant' || kind === 'stool') {
     element(g, 'ellipse', { cx: 0, cy: 0, rx: w / 2, ry: d / 2 });
