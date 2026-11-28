@@ -25,9 +25,9 @@
       <div class="rain-air" aria-hidden="true"></div>
       <div id="canvas-mount"><div id="labels"></div></div>
       <div class="hud">
-        <header class="hud-top">
+        <header class="hud-top float-card">
           <div class="directory">
-            <button id="directory-toggle" class="brand float-card" aria-label="房间导航" aria-expanded="false" aria-controls="directory-card" title="房间导航">
+            <button id="directory-toggle" class="brand" aria-label="房间导航" aria-expanded="false" aria-controls="directory-card" title="房间导航">
               <img src="/mark.svg" width="32" height="32" alt="" />
               <span class="identity"><strong>聚龙湾</strong><small>A1 镜像边户 <span>· 9.40 × 8.85 m</span></small></span>
               <i data-icon="chevron"></i>
@@ -41,32 +41,67 @@
               </div>
             </div>
           </div>
-          <div class="modes segments float-card" role="group" aria-label="沙盘视图">
-            <button data-view="iso" aria-pressed="true"><i data-icon="cube"></i>立体</button>
-            <button data-view="exploded" aria-label="爆炸视图" title="分层展示户型" aria-pressed="false"><i data-icon="layers"></i>爆炸</button>
-            <button data-view="top" aria-pressed="false"><i data-icon="plan"></i>俯视</button>
-            <button data-view="plan" aria-pressed="false">实户图</button>
-            <button data-view="source" aria-pressed="false">原图</button>
-          </div>
-          <div class="connect-wrap">
-            <button id="night-toggle" class="float-card" aria-controls="canvas-mount" aria-pressed="false" title="沙盘夜景照明" disabled>
-              <i data-icon="moon"></i>夜景
-            </button>
-            <button id="connection" class="float-card" aria-label="查看家庭连接" aria-haspopup="dialog">
-              <span class="dot"></span><span id="mode-name">连接中</span><i data-icon="chevron"></i>
-            </button>
-            <div id="connection-error" role="status" hidden></div>
+          <div id="sandbox-toolbar" role="toolbar" aria-label="沙盘工具栏" focusgroup="toolbar wrap">
+            <div class="modes segments" role="group" aria-label="沙盘视图">
+              <button data-view="iso" aria-label="立体" title="立体" aria-pressed="true"><i data-icon="cube"></i></button>
+              <button data-view="exploded" aria-label="爆炸视图" title="爆炸视图" aria-pressed="false"><i data-icon="layers"></i></button>
+              <button data-view="top" aria-label="俯视" title="俯视" aria-pressed="false"><i data-icon="top"></i></button>
+              <button data-view="plan" aria-label="实户图" title="实户图" aria-pressed="false"><i data-icon="plan"></i></button>
+              <button data-view="source" aria-label="原图" title="原图" aria-pressed="false"><i data-icon="drawing"></i></button>
+            </div>
+            <span class="toolbar-divider" role="separator" aria-orientation="vertical"></span>
+            <div class="dock" role="group" aria-label="家庭控制">
+              <button data-panel="room-panel" aria-label="房间控制" title="房间控制" aria-controls="room-panel" aria-expanded="false"><i data-icon="sliders"></i></button>
+              <button data-panel="scenes" aria-label="快捷场景" title="快捷场景" aria-controls="scenes" aria-expanded="false"><i data-icon="play"></i></button>
+              <button data-panel="inventory" aria-label="设备清单" title="设备清单" aria-controls="inventory" aria-expanded="false"><i data-icon="grid"></i></button>
+            </div>
+            <span class="toolbar-divider" role="separator" aria-orientation="vertical"></span>
+            <div class="tools-region">
+              <button id="tools-toggle" class="icon-btn" aria-label="沙盘工具" title="更多工具" aria-expanded="false" aria-controls="view-tools"><i data-icon="more"></i></button>
+              <div id="view-tools" class="view-tools" role="group" aria-label="更多沙盘工具">
+                <div id="finish-selector" class="segments finishes" role="group" aria-label="三渲二材质">
+                  <button type="button" data-finish="clay" aria-label="白模" aria-pressed="true" title="白模" disabled><span class="swatch" aria-hidden="true"></span></button>
+                  <button type="button" data-finish="studio" aria-label="精装" aria-pressed="false" title="精装" disabled><span class="swatch" aria-hidden="true"></span></button>
+                </div>
+                <span class="toolbar-divider" role="separator" aria-orientation="vertical"></span>
+                <div class="camera-tools" role="group" aria-label="镜头与标注">
+                  <div id="turntable-controls" class="tool-row" role="group" aria-label="定角旋转" hidden>
+                    <button data-turn="-1" title="向左旋转 45°" aria-label="向左旋转45度"><i data-icon="right"></i></button>
+                    <button id="auto-turn" aria-label="自动巡转" aria-pressed="false" title="自动巡转 · 静置 8 秒后每档旋转 45°"><i data-icon="orbit"></i></button>
+                    <button data-turn="1" title="向右旋转 45°" aria-label="向右旋转45度"><i data-icon="right"></i></button>
+                  </div>
+                  <div class="tool-row">
+                    <button id="zoom-out" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
+                    <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
+                    <button id="reset-view" title="复位视角" aria-label="复位视角"><i data-icon="frame"></i></button>
+                    <button id="height-button" title="完整墙高" aria-label="完整墙高" aria-pressed="false"><i data-icon="wall"></i></button>
+                    <button id="hotspots-button" title="当前房间设备点位" aria-label="当前房间设备点位" aria-pressed="false"><i data-icon="pin"></i></button>
+                    <button id="labels-button" title="显示全部房间标签" aria-label="显示全部房间标签" aria-pressed="false"><i data-icon="tag"></i></button>
+                    <button id="clean-enter" title="净览沙盘" aria-label="净览沙盘"><i data-icon="expand"></i></button>
+                  </div>
+                </div>
+                <span class="toolbar-divider" role="separator" aria-orientation="vertical"></span>
+                <div class="appearance-actions" role="group" aria-label="界面与照明">
+                  <button id="night-toggle" aria-label="夜景" aria-controls="canvas-mount" aria-pressed="false" title="夜景照明" disabled><i data-icon="moon"></i></button>
+                  <select id="theme-select" aria-label="界面主题" title="切换界面主题">
+                    <option value="classic">经典主题</option>
+                    <option value="cyber">赛博主题</option>
+                  </select>
+                  <button id="ren-enter" aria-label="进入装修模式" aria-controls="renovation" title="装修模式"><i data-icon="ruler"></i></button>
+                </div>
+                <span class="toolbar-divider" role="separator" aria-orientation="vertical"></span>
+                <div class="connect-wrap">
+                  <button id="connection" aria-label="查看家庭连接" aria-haspopup="dialog" title="查看家庭连接">
+                    <span class="dot"></span><span id="mode-name">连接中</span><i data-icon="chevron"></i>
+                  </button>
+                  <div id="connection-error" role="status" hidden></div>
+                </div>
+              </div>
+            </div>
           </div>
         </header>
 
         <div id="model-frame">
-          <div class="appearance-actions">
-            <select id="theme-select" class="float-card" aria-label="界面主题" title="切换界面主题">
-              <option value="classic">经典主题</option>
-              <option value="cyber">赛博主题</option>
-            </select>
-            <button id="ren-enter" class="float-card" aria-label="进入装修模式" aria-controls="renovation"><i data-icon="ruler"></i>装修模式</button>
-          </div>
           <div id="source-plan" hidden></div>
           <span id="model-status" role="status">正在加载沙盘…</span>
           <button id="outdoor-toggle" class="float-card" popovertarget="outdoor-card" aria-controls="outdoor-card" aria-expanded="false" aria-label="天气与节日" title="查看滨海新区天气与节日">
@@ -167,38 +202,6 @@
           </section>
         </div>
 
-        <div class="hud-bottom">
-          <div id="finish-selector" class="segments finishes float-card" role="group" aria-label="三渲二材质">
-            <button type="button" data-finish="clay" aria-pressed="true" title="白模三渲二" disabled><span class="swatch" aria-hidden="true"></span>白模</button>
-            <button type="button" data-finish="studio" aria-pressed="false" title="精装三渲二" disabled><span class="swatch" aria-hidden="true"></span>精装</button>
-          </div>
-          <nav class="dock float-card" aria-label="家庭控制">
-            <button data-panel="room-panel" aria-controls="room-panel" aria-expanded="false"><i data-icon="sliders"></i>房间控制</button>
-            <button data-panel="scenes" aria-controls="scenes" aria-expanded="false"><i data-icon="play"></i>快捷场景</button>
-            <button data-panel="inventory" aria-controls="inventory" aria-expanded="false"><i data-icon="grid"></i>设备清单</button>
-          </nav>
-          <div class="tools-region">
-            <button id="tools-toggle" class="float-card icon-btn" aria-label="沙盘工具" title="沙盘工具" aria-expanded="false" aria-controls="view-tools"><i data-icon="orbit"></i></button>
-            <div id="view-tools" class="view-tools float-card" role="group" aria-label="沙盘工具">
-              <div id="turntable-controls" class="tool-row" role="group" aria-label="定角旋转" hidden>
-                <button data-turn="-1" title="向左旋转 45°" aria-label="向左旋转45度"><i data-icon="right"></i></button>
-                <button id="auto-turn" aria-label="自动巡转" aria-pressed="false" title="静置 8 秒后每档旋转 45°"><i data-icon="orbit"></i>自动巡转 <span>45°</span></button>
-                <button data-turn="1" title="向右旋转 45°" aria-label="向右旋转45度"><i data-icon="right"></i></button>
-              </div>
-              <div class="tool-row">
-                <button id="zoom-out" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
-                <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
-                <button id="reset-view" title="复位视角" aria-label="复位视角"><i data-icon="frame"></i></button>
-                <span class="divider"></span>
-                <button id="height-button" title="完整墙高" aria-label="完整墙高" aria-pressed="false"><i data-icon="layers"></i></button>
-                <button id="hotspots-button" title="当前房间设备点位" aria-label="当前房间设备点位" aria-pressed="false"><i data-icon="pin"></i></button>
-                <button id="labels-button" title="显示全部房间标签" aria-label="显示全部房间标签" aria-pressed="false"><i data-icon="tag"></i></button>
-                <span class="divider"></span>
-                <button id="clean-enter" title="净览沙盘" aria-label="净览沙盘"><i data-icon="expand"></i></button>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
       <button id="clean-exit" class="float-card" hidden><i data-icon="collapse"></i>退出净览</button>
       <section id="renovation" aria-labelledby="ren-title" hidden>

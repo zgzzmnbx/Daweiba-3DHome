@@ -61,10 +61,12 @@ def check(browser, origin, phone=False):
     labels = page.locator(".map-label")
     points = "els => els.map(e => [e.style.left, e.style.top])"
     anchors = labels.evaluate_all(points)
+    page.locator("#tools-toggle").click()
     page.get_by_role("button", name="夜景", exact=True).click()
     page.get_by_role("button", name="白模", exact=True).click()
     expect(page.locator("#workspace")).to_have_attribute("data-weather", "snow")
     assert labels.evaluate_all(points) == anchors
+    page.locator("#tools-toggle").click()
     trigger.click()
     panel.locator('[data-sky="rain"]').click()
     expect(page.locator(".rain-air .drop").first).to_be_attached()

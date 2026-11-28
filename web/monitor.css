@@ -164,11 +164,11 @@ body[data-theme="cyber"] .resource-card .monitor-head i svg { color: var(--wire)
 
 @media (min-width: 1160px) and (min-height: 650px) {
   #workspace[data-monitor="open"]:not(.clean) .hud {
-    grid-template: "top top top" auto "meters frame panel" minmax(0,1fr) "bottom bottom bottom" auto /
+    grid-template: "top top top" auto "meters frame panel" minmax(0,1fr) /
       clamp(224px, 17vw, 266px) minmax(0, 1fr) auto;
   }
   #workspace[data-monitor="open"]:not(.clean):not([data-panel]) .hud {
-    grid-template: "top top" auto "meters frame" minmax(0,1fr) "bottom bottom" auto /
+    grid-template: "top top" auto "meters frame" minmax(0,1fr) /
       clamp(224px, 17vw, 266px) minmax(0, 1fr);
   }
   #workspace[data-monitor="open"]:not(.clean) #model-frame { grid-area: frame; }

@@ -1,4 +1,7 @@
 const paths = {
+  top: '<path d="M4 12h16v8H4zM12 3v6m-3-3 3 3 3-3"/>',
+  wall: '<path d="M5 20V8l14-4v12zm0-7 14-4m-7 9V6"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   ruler: '<path d="m3 15 12-12 6 6L9 21zM7 12l2 2m1-5 3 3m0-6 2 2"/>',
   signal: '<path d="M2 13h4l3-8 5 14 3-8h5"/>',
   network: '<rect x="9" y="3" width="6" height="5" rx="1"/><path d="M12 8v5m-7 4v-4h14v4"/><rect x="2" y="17" width="6" height="4" rx="1"/><rect x="16" y="17" width="6" height="4" rx="1"/>',

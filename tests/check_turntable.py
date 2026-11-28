@@ -47,7 +47,7 @@ def check_angle(before, after, degrees):
 
 
 def check(browser, origin):
-    page = browser.new_page(viewport={"width": 960, "height": 600}, reduced_motion="no-preference")
+    page = browser.new_page(viewport={"width": 1280, "height": 600}, reduced_motion="no-preference")
     errors, writes = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)

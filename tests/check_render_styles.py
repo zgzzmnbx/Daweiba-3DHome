@@ -79,13 +79,16 @@ def check(browser, origin):
     expect(studio).to_have_attribute("aria-pressed", "true")
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
+    page.locator("#tools-toggle").click()
     expect(studio).to_be_enabled()
     expect(studio).to_have_attribute("aria-pressed", "true")
     expect(clay).to_be_in_viewport()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.goto(origin)
+    page.locator("#tools-toggle").click()
     expect(studio).to_have_attribute("aria-pressed", "true")
     page.goto(origin + "/?style=clay")
+    page.locator("#tools-toggle").click()
     expect(clay).to_be_enabled()
     expect(clay).to_have_attribute("aria-pressed", "true")
     studio.click()
@@ -110,6 +113,12 @@ def check_workspace(browser, origin):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(origin)
+    view = page.get_by_role("button", name="立体", exact=True)
+    view.focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.get_by_role("button", name="爆炸视图")).to_be_focused()
+    page.keyboard.press("Home")
+    expect(view).to_be_focused()
     expect(page.locator("[data-finish=clay]")).to_be_enabled()
     canvas = page.locator("canvas").element_handle()
     assert canvas.bounding_box() == {"x": 0, "y": 0, "width": 1440, "height": 900}
@@ -153,7 +162,7 @@ def check_workspace(browser, origin):
     page.get_by_role("button", name="净览沙盘").click()
     expect(page.locator(".dock")).to_be_hidden()
     expect(page.locator("#labels")).to_be_hidden()
-    expect(page.locator(".app-version")).to_have_text("v0.2.0")
+    expect(page.locator(".app-version")).to_have_text("v0.2.1")
     page.keyboard.press("Escape")
     expect(page.locator("#scenes")).to_be_visible()
     expect(page.locator("#clean-enter")).to_be_focused()
@@ -172,12 +181,13 @@ def check_workspace(browser, origin):
         assert panel["x"] >= 0 and panel["x"] + panel["width"] <= width, panel
         assert panel["y"] > 0 and panel["y"] + panel["height"] < height, panel
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight")
-        pairs = [(".modes", "#finish-selector"), (".dock", ".tools-region"), (".brand", "#night-toggle"),
-                 (".modes", "#night-toggle"), ("#night-toggle", "#connection")]
-        for first, second in pairs:
-            a, b = (page.locator(selector).bounding_box() for selector in (first, second))
-            assert a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"] or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"], (width, first, second)
-            assert 0 <= b["x"] and b["x"] + b["width"] <= width, (width, b)
+        buttons = [page.locator(s).bounding_box() for s in (".brand", ".modes", ".dock", "#tools-toggle")]
+        top = page.locator(".hud-top").bounding_box()
+        assert all(top["y"] <= b["y"] < b["y"] + b["height"] <= box["y"] for b in buttons)
+        assert 0 <= buttons[0]["x"] and buttons[-1]["x"] + buttons[-1]["width"] <= width
+        for a, b in zip(buttons, buttons[1:]):
+            assert a["x"] + a["width"] <= b["x"], (width,a,b)
+        expect(page.locator("#view-tools")).to_be_hidden()
         version = page.locator(".app-version").bounding_box()
         assert version["x"] < 35 and version["y"] > height - 35
     page.set_viewport_size({"width": 390, "height": 844})

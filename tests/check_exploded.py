@@ -163,8 +163,8 @@ def touch(browser, origin):
     page = browser.new_page(viewport={"width": 320, "height": 568}, has_touch=True, is_mobile=True, reduced_motion="reduce")
     page.goto(origin + "/?view=exploded")
     expect(page.locator(".layer-note:visible")).to_have_count(3, timeout=30000)
-    modes, finishes = (page.locator(s).bounding_box() for s in (".modes", ".finishes"))
-    assert modes["x"] + modes["width"] < finishes["x"]
+    modes, dock = (page.locator(s).bounding_box() for s in (".modes", ".dock"))
+    assert modes["x"] + modes["width"] < dock["x"]
     before = pose(page)
     client = page.context.new_cdp_session(page)
     def fingers(kind, dx=0, dy=0, widen=0):

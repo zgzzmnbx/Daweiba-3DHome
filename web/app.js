@@ -186,7 +186,7 @@ function setView(mode) {
   $('focus-room').disabled = !viewer;
   $('workspace').classList.toggle('flat', flat);
   $('spread-control').hidden = mode !== 'exploded' || !viewer;
-  for (const el of document.querySelectorAll('.view-tools button:not(#clean-enter)')) el.disabled = flat || !viewer;
+  for (const el of document.querySelectorAll('.camera-tools button:not(#clean-enter)')) el.disabled = flat || !viewer;
   $('turntable-controls').hidden = !isOrbitView(mode) || !viewer;
   const touch = matchMedia('(pointer: coarse)').matches;
   const gesture = touch ? '单指旋转 · 双指平移和缩放' : '左键旋转 · 右键平移 · 滚轮缩放';
@@ -248,7 +248,8 @@ async function openRenovation() {
 function closeRenovation() {
   if (!renovation?.active) return;
   renovation.close();
-  $('ren-enter').focus({ preventScroll:true });
+  const target = $('ren-enter').getClientRects().length ? $('ren-enter') : $('tools-toggle');
+  target.focus({ preventScroll:true });
   turntable.activity();
 }
 function focusDevice(id) {
@@ -282,6 +283,37 @@ function setDirectory(open) {
 }
 function setTools(open) {
   $('tools-toggle').setAttribute('aria-expanded', String(open));
+}
+const compactToolbar = matchMedia('(max-width: 1239px)');
+compactToolbar.addEventListener('change', () => setTools(false));
+
+if (!('focusGroup' in HTMLElement.prototype)) {
+  const toolbar = $('sandbox-toolbar');
+  const controls = [...toolbar.querySelectorAll('button, select')];
+  const visible = () => controls.filter(el => !el.disabled && el.getClientRects().length);
+  let current;
+  function tabStop(target) {
+    const items = visible();
+    current = items.includes(target) ? target : items[0];
+    controls.forEach(el => { el.tabIndex = el === current ? 0 : -1; });
+  }
+  toolbar.addEventListener('focusin', e => tabStop(e.target));
+  toolbar.addEventListener('keydown', e => {
+    if (e.target.tagName === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey ||
+        !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const items = visible(), index = items.indexOf(e.target);
+    if (index < 0) return;
+    const step = e.key === 'ArrowRight' ? 1 : -1;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
+      (index + step + items.length) % items.length;
+    e.preventDefault();
+    items[next].focus();
+  });
+  new MutationObserver(() => tabStop(current)).observe(toolbar, {
+    subtree:true, attributes:true, attributeFilter:['disabled','hidden','aria-expanded'],
+  });
+  compactToolbar.addEventListener('change', () => tabStop(current));
+  tabStop();
 }
 function setClean(on) {
   clean = on;
@@ -835,10 +867,7 @@ document.addEventListener('keydown', (event) => {
     $('tools-toggle').focus();
   } else if (activePanel) setPanel(null, true);
 });
-narrowLayout.addEventListener('change', () => {
-  setTools(false);
-  setDirectory(false);
-});
+narrowLayout.addEventListener('change', () => setDirectory(false));
 $('details').addEventListener('close', () => {
   sceneId = '';
 });
