@@ -8,6 +8,7 @@
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/outdoor.css" />
+    <link rel="stylesheet" href="/monitor.css" />
     <script type="importmap">
       { "imports": { "three": "/vendor/three/three.module.min.js" } }
     </script>
@@ -64,11 +65,54 @@
             <span id="outside-icon"><i data-icon="cloud"></i></span><span id="outside-place">滨海新区</span><b id="outside-temp">—</b>
             <span id="outside-next" hidden></span><span id="outside-preview" hidden></span><i data-icon="chevron"></i>
           </button>
+          <button id="monitor-toggle" class="float-card" aria-controls="monitoring" aria-expanded="false" aria-label="打开运行监测">
+            <i data-icon="signal"></i>运行监测
+            <svg viewBox="0 0 48 16" aria-hidden="true"><path id="monitor-mini-line" class="trace trace-down"></path></svg>
+          </button>
           <label id="spread-control" class="float-card" hidden>
             <span>分层间距</span><input type="range" id="spread-amount" min="0" max="100" step="1" value="100" aria-label="分层间距"><output for="spread-amount">100%</output>
           </label>
         </div>
 
+        <aside id="monitoring" aria-label="家庭运行监测" hidden>
+          <button id="monitor-close" class="icon-btn" title="收起运行监测" aria-label="收起运行监测"><i data-icon="x"></i></button>
+          <div class="meter-rail">
+            <section class="monitor-card network-card" aria-labelledby="net-heading">
+              <header class="monitor-head"><h2 id="net-heading"><i data-icon="signal"></i>家庭网络</h2><small id="monitor-source">同步中</small></header>
+              <div class="wan-strip"><span id="wan-state">WAN · 待采样</span><time id="monitor-stamp" title="控制台读取时间（北京时间）"></time></div>
+              <div class="traffic-readings">
+                <div><span><i>↓</i> 下载</span><b id="net-down">—</b></div>
+                <div><span><i>↑</i> 上传</span><b id="net-up">—</b></div>
+                <small>Mbit/s</small>
+              </div>
+              <figure class="traffic-figure">
+                <svg id="wan-plot" viewBox="0 0 260 66" preserveAspectRatio="none" role="img" aria-label="最近五分钟上下行流量">
+                  <defs><linearGradient id="wan-fill" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#49edda" stop-opacity=".32"/><stop offset="1" stop-color="#49edda" stop-opacity=".015"/></linearGradient></defs>
+                  <path id="wan-area" fill="url(#wan-fill)"></path><path id="wan-down-line" class="trace trace-down"></path><path id="wan-up-line" class="trace trace-up"></path>
+                  <circle id="wan-down-point" r="2.2" fill="#54ead8" visibility="hidden"/><circle id="wan-up-point" r="2" fill="#bf9bff" visibility="hidden"/>
+                </svg>
+                <figcaption><span id="wan-peak">—</span><span>近 5 分钟</span></figcaption>
+              </figure>
+              <div class="response-row"><span title="此浏览器取得家庭快照的往返时间">面板往返</span><svg viewBox="0 0 80 20" preserveAspectRatio="none" role="img" aria-label="此浏览器实测面板响应"><path id="response-line" class="trace trace-rtt"></path></svg><b id="panel-rtt">—</b></div>
+            </section>
+            <section class="monitor-card resource-card" aria-labelledby="clients-heading">
+              <header class="monitor-head"><h2 id="clients-heading"><i data-icon="network"></i>接入终端</h2><small>LAN</small></header>
+              <div class="clients-split">
+                <div id="clients-ring" class="clients-ring" role="img" aria-label="终端数量待采样"><div><b id="clients-total">—</b><small>在线</small></div></div>
+                <dl class="client-legend"><div><dt>无线</dt><dd id="clients-wifi">—</dd></div><div><dt>有线</dt><dd id="clients-wired">—</dd></div><div><dt>未分类</dt><dd id="clients-other">—</dd></div></dl>
+              </div>
+              <div class="resource-title"><h3>家庭存储</h3><small>NAS</small></div><div id="nas-meters"></div>
+              <div class="fleet-head"><span>米家在线</span><b id="fleet-count">—</b></div><div id="fleet-strip" aria-hidden="true"></div>
+            </section>
+          </div>
+          <section id="event-card" class="monitor-card event-card" aria-labelledby="events-heading">
+            <header class="monitor-head"><h2 id="events-heading"><i data-icon="terminal"></i>运行日志</h2>
+              <div class="log-controls"><select id="log-filter" aria-label="筛选运行日志"><option value="all">全部</option><option value="warn">告警</option><option value="CTRL">设备动作</option></select>
+                <button id="log-follow" type="button">暂停滚动</button></div>
+            </header>
+            <div id="log-scroll" tabindex="0" role="region" aria-label="运行日志记录"><ol id="log-lines"></ol></div>
+          </section>
+        </aside>
         <div id="panel-host" hidden>
           <section id="room-panel" class="inspector float-card" aria-labelledby="room-panel-title" hidden>
             <div class="panel-top">

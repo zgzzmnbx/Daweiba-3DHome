@@ -1,0 +1,14 @@
+{
+  "wan": "binary_sensor.router_wan_connected",
+  "download": "sensor.router_wan_download_speed",
+  "upload": "sensor.router_wan_upload_speed",
+  "received_bytes": "sensor.router_wan_bytes_received",
+  "sent_bytes": "sensor.router_wan_bytes_sent",
+  "clients": "sensor.router_online_clients",
+  "wifi": "sensor.router_wireless_clients",
+  "wired": "sensor.router_wired_clients",
+  "volumes": [
+    {"host": "群晖", "volume": "数据卷", "entity": "sensor.synology_volume_1_used_percent"},
+    {"host": "威联通", "volume": "媒体卷", "entity": "sensor.qnap_volume_1_used_percent"}
+  ]
+}

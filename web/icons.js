@@ -1,4 +1,7 @@
 const paths = {
+  signal: '<path d="M2 13h4l3-8 5 14 3-8h5"/>',
+  network: '<rect x="9" y="3" width="6" height="5" rx="1"/><path d="M12 8v5m-7 4v-4h14v4"/><rect x="2" y="17" width="6" height="4" rx="1"/><rect x="16" y="17" width="6" height="4" rx="1"/>',
+  terminal: '<path d="m4 6 6 6-6 6m9 0h7"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   cloud: '<path d="M6 18a4.5 4.5 0 0 1-.5-9 6.5 6.5 0 0 1 12.3-.9A5 5 0 0 1 18 18Z"/>',
   rain: '<path d="M5.5 14a3.8 3.8 0 0 1-.4-7.5 5.5 5.5 0 0 1 10.5-.8A4.2 4.2 0 0 1 18 14M8 16l-1.2 3m6.2-2-1.4 3.5M18 16l-1.2 3"/>',

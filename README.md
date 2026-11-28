@@ -2,12 +2,9 @@
 
 把聚龙湾 A1 的镜像户型做成可交互的三维沙盘。点客厅，可以直接开灯、合窗帘、调空调。在夜景里把主灯调暗，客厅的受光也会随之变化。
 
-[**在线体验**](https://118.196.107.182:1286/) · [爆炸视图](https://118.196.107.182:1286/?view=exploded&style=studio&time=night) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [快速开始](#快速开始) · [接入米家](#接入米家) · [v0.1.0 更新记录](CHANGELOG.md)
+[**在线体验**](https://118.196.107.182:1286/) · [赛博运行监测](https://118.196.107.182:1286/?monitor=open&style=studio&time=night) · [爆炸视图](https://118.196.107.182:1286/?view=exploded&style=studio&time=night) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [快速开始](#快速开始) · [接入米家](#接入米家) · [v0.1.0 更新记录](CHANGELOG.md)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="00-docs/01-验收/readme-studio-night.png">
-  <img src="00-docs/01-验收/readme-clay-day.png" alt="聚龙湾 A1 镜像户型实拍。中央是可旋转的全屋沙盘，右侧是客厅的主灯、窗帘和空调控制卡。">
-</picture>
+![聚龙湾 A1 镜像户型的夜景实拍。中央是可旋转的全屋沙盘，左侧显示网络双波形、接入终端与家庭存储，底部是事件日志，右侧可控制客厅设备。](00-docs/01-验收/家庭运行监测.png)
 
 在线演示包含 **9 个空间、16 个模拟设备槽位和 4 个生活场景**。访客共用同一套模拟设备，也可以在自己电脑上启动独立的演示家庭。
 
@@ -39,6 +36,18 @@ cd Daweiba-3DHome
 | 切换 **俯视 / 实户图 / 原图** | 实户与原图左右镜像。实户俯视时入户和阳台在右、主卧在左。浏览器无法使用 WebGL 时，仍可从二维户型图进入房间。 |
 
 右下角的 **净览沙盘** 可以收起悬浮卡片。手机从 **沙盘工具** 打开净览。[手机界面实拍](00-docs/01-验收/沉浸沙盘-手机精装.png) · [实户尺寸图](00-docs/01-验收/A1-实户镜像.svg)
+
+## 家庭运行监测
+
+宽屏打开沙盘，左侧显示近五分钟的下载与上传双波形、无线与有线终端的占比环图、每个 NAS 卷的容量条，以及米家设备在线状态。底部日志按北京时间滚入外网通断、网络采样、容量告警和设备动作回执。向上翻阅或点 **暂停滚动** 可以停在当前行，点 **继续滚动** 追到最新记录。用右上角的筛选器只看告警或设备动作。手机点天气下方的 **运行监测** 展开。[运行监测实拍](00-docs/01-验收/家庭运行监测.png)
+
+| 读数 | 来自哪里 |
+| --- | --- |
+| 外网流量与终端组成 | 公网标注 **演示数据**。本机实户读取路由器上报给 HA 的速率或累计收发字节。相邻字节读数按经过时间换算为 Mbit/s。计数器重置、过期或中断时波形留空。 |
+| NAS 与米家 | 存储容量按主机和卷分别展示。连续两次独立采样达到 85% 触发提醒，连续两次低于 80% 恢复。米家在线数取同一次家庭快照。 |
+| 面板往返 | 当前浏览器实测每次取得家庭快照所用的毫秒数，涵盖网络传输和服务端处理。 |
+
+实户沿用下方的 HA 地址、令牌和 `--live` 启动方式。将示例复制到 `local/monitor.json`，替换为自己的实体 ID，删除没有的项目。只看路由器或 NAS 时，可以只配置这份文件。其他路径由 `JULONG_MONITOR_MAP` 指定。实户趋势在面板读取期间积累，服务在内存中保留最近 96 条家庭事件，重启后重新开始记录。[只读监测映射示例](config/monitor.example.json)
 
 ## 滨海新区天气与节日
 
@@ -89,7 +98,7 @@ python -m unittest discover -s tests -v
 <details>
 <summary>浏览器回归与地面烘焙</summary>
 
-在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。`python tests/check_exploded.py` 验证分层、点选、右键平移和双指手势，`python tests/check_turntable.py` 验证定角巡转和房间特写，`python tests/check_outdoor.py` 验证天气与节日。镜像几何可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
+在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。`python tests/check_exploded.py` 验证分层、点选、右键平移和双指手势，`python tests/check_turntable.py` 验证定角巡转和房间特写，`python tests/check_outdoor.py` 验证天气与节日。`python tests/check_monitor.py` 验证动态图表、设备回执、日志滚动、断开与恢复、手机监测抽屉及实户缺测。镜像几何可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
 
 墙高暂按 2.70 m、门高按 2.10 m 建模，家具及设备高度待现场核量。修改固定几何或铺装后，运行 `python tools/bake_surfaces.py --channel msedge`。烘焙器从 64 个方向计算地面遮蔽，生成 1024 × 1024 的白模贴图与 1536 × 1536 的精装贴图。
 

@@ -4,6 +4,7 @@ import { createViewer } from './viewer.js';
 import { drawings } from './drawings.js';
 import { createTurntable } from './turntable.js';
 import { createOutdoor } from './outdoor.js';
+import { createMonitor } from './monitor.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -61,7 +62,7 @@ function autoTurnEnabled() {
 const turntable = createTurntable({
   readAngle: () => viewer.azimuth(),
   setAngle: angle => viewer.rotateTo(angle),
-  available: () => viewer && isOrbitView(view) && !document.hidden && !pointersDown.size &&
+  available: () => viewer && isOrbitView(view) && !document.hidden && !pointersDown.size && !$('workspace').hasAttribute('data-monitor-overlay') &&
     !$('details').open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
   automatic: autoTurnEnabled,
   reducedMotion: () => reducedMotion.matches,
@@ -81,6 +82,7 @@ function rememberAppearance(key, value) {
 }
 
 hydrateIcons();
+const monitor = createMonitor(() => turntable.activity());
 const outdoor = createOutdoor(sky => viewer?.setWeather(sky), () => turntable.activity());
 for (const room of rooms) {
   $('room-select').add(new Option(room.name, room.id));
@@ -576,6 +578,7 @@ async function sync(force = false) {
   const seq = ++epoch;
   pollRunning = true;
   try {
+    const start = performance.now();
     const res = await fetch('/api/home', { cache: 'no-store' });
     if (!res.ok) throw Error();
     const next = await res.json();
@@ -584,6 +587,7 @@ async function sync(force = false) {
     const first = !data;
     data = next;
     networkFailed = false;
+    monitor.receive(next, performance.now() - start);
     if (first) renderScenes();
     if (changed || force) {
       $('metric-device-label').textContent = data.mode === 'live' ? '已绑定' : '设备';
@@ -600,6 +604,7 @@ async function sync(force = false) {
   } catch {
     if (seq !== epoch) return;
     networkFailed = true;
+    monitor.disconnect();
     $('metric-on').textContent = '—';
     renderRoom();
     if (sceneId && $('details').open) renderSceneDialog();

@@ -33,6 +33,11 @@ def pan(page, x, y, dx, dy, target="CANVAS"):
     return after
 
 
+def pan_in_frame(page, dx, dy):
+    frame = page.locator("#model-frame").bounding_box()
+    return pan(page, frame["x"] + frame["width"] * .10, frame["y"] + frame["height"] * .25, dx, dy)
+
+
 def desktop(browser, origin):
     page = browser.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
     errors, writes = [], []
@@ -42,7 +47,7 @@ def desktop(browser, origin):
     expect(page.locator("#night-toggle")).to_be_enabled(timeout=30000)
     page.get_by_role("button", name="放大", exact=True).click()
     painted(page)
-    pan(page, 220, 205, 72, 36)
+    pan_in_frame(page, 72, 36)
     label = page.locator(".map-label.selected").bounding_box()
     home = pan(page, label["x"] + label["width"]/2, label["y"] + label["height"]/2, 14, 9, "BUTTON")
     expect(page.locator("#room-name")).to_have_text("客厅")
@@ -93,7 +98,7 @@ def desktop(browser, origin):
     curtain.click()
     assert page.locator("#room-devices [data-slot='master_curtain']").evaluate("e=>e===document.activeElement")
 
-    pan(page, 240, 210, -45, 16)
+    pan_in_frame(page, -45, 16)
     page.locator('[data-turn="1"]').click()
     page.get_by_role("button", name="白模", exact=True).click()
     expect(page.locator("#workspace")).to_have_attribute("data-weather", "snow")
@@ -106,7 +111,7 @@ def desktop(browser, origin):
     expect(slider).to_be_hidden()
     page.get_by_role("button", name="俯视", exact=True).click()
     painted(page)
-    pan(page, 240, 220, -40, 29)
+    pan_in_frame(page, -40, 29)
     for button in ("实户图", "原图"):
         page.get_by_role("button", name=button, exact=True).click()
         expect(page.locator("#source-plan")).to_be_visible()

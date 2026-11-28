@@ -14,6 +14,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from monitor import Monitor, bindings as monitor_bindings
+
 
 class ControlError(Exception):
     """A diagnostic suitable for display in the local panel."""
@@ -254,7 +256,11 @@ def normalize(slot, entity):
 class Assistant:
     mode = "live"
 
-    def __init__(self, url, token, mapping):
+    def __init__(self, url, token, mapping, monitor_config=None):
+        self.monitor_config = monitor_bindings({} if monitor_config is None else monitor_config)
+        self.monitor_ids = {v for k, v in self.monitor_config.items() if k != "volumes"}
+        self.monitor_ids.update(v["entity"] for v in self.monitor_config.get("volumes", []))
+        self.monitor_rows = {}
         parsed = urlsplit(url)
         if (
             parsed.scheme not in ("http", "https")
@@ -266,8 +272,8 @@ class Assistant:
             or not token
         ):
             raise ValueError("请设置有效的 Home Assistant 地址和服务端令牌")
-        if not isinstance(mapping, dict) or not mapping:
-            raise ValueError("实体映射至少需要一个设备")
+        if not isinstance(mapping, dict) or not (mapping or self.monitor_ids):
+            raise ValueError("请至少绑定一个设备或监测实体")
         for key, entity in mapping.items():
             if (
                 key not in SLOTS
@@ -305,7 +311,8 @@ class Assistant:
         rows = self.api("states")
         if not isinstance(rows, list):
             raise ControlError("HA 返回的设备状态格式有误")
-        index = {x["entity_id"]: x for x in rows if isinstance(x, dict) and "entity_id" in x}
+        index = {x["entity_id"]: x for x in rows if isinstance(x, dict) and isinstance(x.get("entity_id"), str)}
+        self.monitor_rows = {key: index[key] for key in self.monitor_ids if key in index}
         if not self.temperature_unit and any(SLOTS[k]["kind"] == "climate" for k in self.mapping):
             try:
                 self.temperature_unit = (
@@ -382,6 +389,7 @@ class Household:
     def __init__(self, adapter):
         self.adapter = adapter
         self.lock = Lock()
+        self.monitor = Monitor(adapter.mode, getattr(adapter, "monitor_config", {}))
 
     def snapshot(self):
         with self.lock:
@@ -392,18 +400,24 @@ class Household:
                 bound = set(self.adapter.mapping) if self.adapter.mode == "live" else set(SLOTS)
                 states = {k: unavailable(d, k in bound) for k, d in SLOTS.items()}
                 error = str(exc)
+            now = time.time()
             return {
                 "mode": self.adapter.mode,
                 "connected": not error,
                 "error": error,
                 "devices": list(states.values()),
                 "scenes": SCENES,
-                "synced": time.time(),
+                "synced": now,
+                "monitor": self.monitor.snapshot(getattr(self.adapter, "monitor_rows", {}), error, now),
             }
 
     def run(self, steps):
         with self.lock:
-            states = self.adapter.states()
+            try:
+                states = self.adapter.states()
+            except ControlError as exc:
+                self.monitor.log("CTRL", "warn", "动作预检中断 · " + str(exc))
+                raise
             # Validate every target before the first physical side effect.
             for key, action, value in steps:
                 if key not in states:
@@ -411,6 +425,7 @@ class Household:
                 try:
                     validate(states[key], action, value)
                 except ControlError as exc:
+                    self.monitor.log("CTRL", "warn", states[key]["name"] + " · " + str(exc))
                     raise ControlError(states[key]["name"] + " · " + str(exc)) from exc
             receipts = []
             halted = False
@@ -423,4 +438,9 @@ class Household:
                         status, message = "failed", str(exc)
                     halted = status != "confirmed"
                 receipts.append({"id": key, "status": status, "message": message})
+                verb = {"on": "开启", "off": "关闭", "open": "打开", "close": "合拢", "level": "调节"}.get(action, action)
+                if action == "level":
+                    verb += f" {value:g}" + states[key].get("unit", "")
+                level = "ok" if status == "confirmed" else "info" if status == "skipped" else "warn"
+                self.monitor.log("CTRL", level, f"{states[key]['name']} · {verb} · {message}")
             return receipts

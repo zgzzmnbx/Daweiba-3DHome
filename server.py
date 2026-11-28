@@ -228,6 +228,14 @@ def make_server(port, adapter, public_origin=None, *, lan_origin=None, outdoor=N
     return PanelServer(("127.0.0.1", port), handler)
 
 
+def live_mapping(setting, filename):
+    override = os.environ.get(setting)
+    path = Path(override) if override else ROOT / "local" / filename
+    if override or path.exists():
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    return {}
+
+
 def main():
     cli = argparse.ArgumentParser(description="聚龙湾 A1 家庭控制台")
     cli.add_argument("--port", type=int, default=8765)
@@ -240,11 +248,11 @@ def main():
     lan_origin = None
     try:
         if args.live:
-            path = Path(os.environ.get("JULONG_HA_MAP", ROOT / "local" / "entities.json"))
             adapter = Assistant(
                 os.environ.get("JULONG_HA_URL", ""),
                 os.environ.get("JULONG_HA_TOKEN", ""),
-                json.loads(path.read_text(encoding="utf-8-sig")),
+                live_mapping("JULONG_HA_MAP", "entities.json"),
+                live_mapping("JULONG_MONITOR_MAP", "monitor.json"),
             )
         else:
             database = "public-demo.sqlite3" if args.public_demo_origin else "demo.sqlite3"
