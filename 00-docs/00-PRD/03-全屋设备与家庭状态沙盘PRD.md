@@ -1,6 +1,6 @@
 # 聚龙湾家庭沙盘 · 全屋设备与家庭状态
 
-需求稿 v0.1.0 · 2026-11-28 · 待实施。应用基线为 v0.1.0 双风格三渲二版。
+需求稿 v0.1.1 · 2026-11-28 · 待实施。应用基线为 v0.1.0 双风格三渲二版。
 
 ## 住户打开沙盘要解决什么
 
@@ -31,15 +31,18 @@
 
 ## 首期接入范围与 GitHub 依据
 
-### 家庭网络
+### 家庭网络 · 读取路由器网络信息
 
-从「路由器可达吗」和「路由器报告外网已连接吗」两个问题开始。有数据再展示 WAN 上下行速率、在线终端数和采样时间。终端数按路由器实际统计范围标注，例如只统计无线终端。全屋首页展示汇总，首期网络操作限于查看。
+住户点沙盘里的路由器或首页「网络」，可以回答「宽带现在连着吗」「家里进出多少流量」「群晖和威联通有没有连在这个网络上」。本机服务通过 HA 读取家庭选定的路由器或网络控制器所上报的数据。**首期实户验收至少要取得一项可与路由器管理页对照的 WAN 状态、接口流量或在线终端数据。** 只有 Ping 应答时记录为「仅连通性」，该项仍待验。
 
-| 现场条件 | 接入和展示 |
-| --- | --- |
-| 型号未知，网关响应 ICMP | 使用 HA 的 Ping 集成监测已指定的网关。只显示「网关可达／未收到回应」及可用的往返时间。WAN 状态标为「未提供」。[HA Ping](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/ping.markdown) |
-| 路由器已提供兼容的 IGD 接口 | 读取其 WAN 连接传感器及流量计数。累计流量用 GB，上下行速率用 Mbit/s。若靠计数差计算速率，重启、计数回绕后的首个间隔显示「待采样」。[HA UPnP/IGD](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/upnp.markdown) |
-| 确认型号和固件 | 例如 ASUSWRT 可提供在线终端数、速率，部分机型还提供温度。OpenWrt 的 HA ubus 集成主要提供无线接入点的终端出现状态。只启用实机可验证的项。[ASUSWRT](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/asuswrt.markdown) · [OpenWrt ubus](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/ubus.markdown) |
+| 详情分区 | 希望读取的字段 | 页面呈现 |
+| --- | --- | --- |
+| 外网（WAN） | 路由器报告的连接状态、WAN 接口地址，有则补充连接时长 | 首页显示「外网已连接／已断开」。详情显示接口名和最近成功读取时间。地址按设备原值标为「WAN 地址」，可以是运营商分配的私网地址。[HA UPnP/IGD](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/upnp.markdown) |
+| 流量 | WAN 上传、下载速率及累计收发量 | 上下行分列，速率用 Mbit/s，流量用 GB 并标明累计周期。采用路由器或集成给出的速率。只有字节计数时，按同一接口两次有效读数的差值与时间间隔换算。计数回退或重启后重新取样。[ASUSWRT](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/asuswrt.markdown) |
+| 局域网与 Wi-Fi | 路由器的 LAN 网关地址、子网前缀，以及集成能提供的 Wi-Fi 名称（SSID）、接入点 | 按接口或接入点列出可用字段，并标明来源。入口配置里手填的管理地址只能标「配置地址」，不能当作路由器上报的 LAN 参数 |
+| 在线终端 | 在线数量、设备名称、局域网 IP。有数据时补充有线／无线、所连 SSID 和接入点 | 标明统计范围，如「全网」「无线」或「已跟踪」。住户可将终端关联至沙盘里的群晖或威联通。只有总数时明细标「未提供」。只有 DHCP 租约时标「已分配地址」，在线状态待核。[UniFi 终端字段](https://github.com/home-assistant/core/blob/dev/homeassistant/components/unifi/device_tracker.py) |
+
+型号确定后选对应 HA 集成。ASUSWRT 可提供终端数和速率，兼容 IGD 的网关可提供 WAN 状态和接口计数，OpenWrt 的 ubus 集成适合读取无线接入点的终端。不同来源可以互补，同一指标只采用一个来源。Ping 单独用于网关可达性和往返时间。授权失效时显示「路由器数据读取失败」与上次成功时间，终端数保留为未知或带时间的旧值。实户网络详情只读，公网演示使用独立的模拟地址和终端清单。[OpenWrt ubus](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/ubus.markdown) · [HA Ping](https://github.com/home-assistant/home-assistant.io/blob/current/source/_integrations/ping.markdown)
 
 ### 双 NAS
 
@@ -92,7 +95,8 @@
 | 验收项 | 操作与通过条件 |
 | --- | --- |
 | 两台 NAS 独立 | 两台各有一个「卷 1」，群晖 45%、威联通 87%。连续两次采样后仅威联通提醒，改为 79% 两次后解除。再让威联通采集账号失效但 Ping 正常，显示「主机可达，监测不可用」，群晖仍更新。实户分别与厂商页面核对一个卷用量及可得的健康指标。仅能 Ping 的设备记为部分接入 |
-| 网络判断有依据 | 分别模拟「网关可达、WAN 断开」「仅有网关应答」「整个 HA 失联」。首页应依次显示上游报告的外网断开、WAN 未提供、HA 失联。三种情况可以区分 |
+| 实户读取路由器 | 记录型号、固件、集成、接口名和采样时间。在同一采样窗口与路由器管理页核对至少一项 WAN 状态、流量计数或在线终端。取得终端明细时，用一台已登记设备核对名称、局域网 IP 和沙盘关联。仅有 Ping 应答记「仅连通性」，仅填入地址记「待接入」，两者均保留实户读取待验项 |
+| 网络读数与故障 | 模拟同一 WAN 接口在 10 秒内接收 10,000,000 字节，下载应为 8 Mbit/s。模拟计数复位，显示「待采样」。分别模拟 WAN 断开但网关可达、仅有 Ping、路由器集成授权失效、整个 HA 失联，四种情况应可区分。授权失效时不得把在线终端数显示为零 |
 | 加设备与执行回读 | 新增第 17 台示例设备风扇，从房间和清单操作开关。无调速能力时不能提交调速。演示及模拟 HA 使用固定验收场景「开风扇、调客厅灯」走既有场景入口。风扇未绑定则预检阻止整组执行。回读超时则灯保留原值。旧映射重开后原设备和四个日常场景仍可用 |
 | 天气与控制互不阻塞 | 用带时区的逐小时样例跨越午夜，核对未来 6 小时、mm 与可选的 % 字段。断开天气源可看到上次更新时间。切换房间仍能控制灯，连续刷新页面不增加外部预报请求 |
 | 日常入口与演示隔离 | 桌面、390 px 手机和关闭 WebGL 三种条件下，都能从总览找到两台 NAS，从房间找到一盏灯。切换材质后保留选中设备。模拟家庭可离线演示。公网演示的数据和动作只落到其模拟实例 |
