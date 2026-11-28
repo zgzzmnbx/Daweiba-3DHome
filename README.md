@@ -1,12 +1,23 @@
 # Daweiba 3DHome · 聚龙湾家庭沙盘
 
-把聚龙湾 A1 的镜像户型做成可交互的三维沙盘。点客厅，可以直接开灯、合窗帘、调空调。在夜景里把主灯调暗，客厅的受光也会随之变化。
+聚龙湾 A1 镜像户型的交互式 3D 沙盘。可以在不同房间查看智能家居、预览生活场景、试摆家具，并在同一页面查看家庭网络与存储。
 
-[**在线体验**](https://118.196.107.182:1286/) · [赛博运行监测](https://118.196.107.182:1286/?theme=cyber&monitor=open&style=studio&time=night) · [爆炸视图](https://118.196.107.182:1286/?view=exploded&style=studio&time=night) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [快速开始](#快速开始) · [接入米家](#接入米家) · [v0.2.1 更新记录](CHANGELOG.md)
+[**公网演示**](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [下一步待办](#下一步待办) · [配置实户](#实户接入) · [v0.2.1](https://github.com/zgzzmnbx/Daweiba-3DHome/tree/v0.2.1) · [更新记录](CHANGELOG.md)
 
-![聚龙湾 A1 镜像户型的夜景实拍。中央是可旋转的全屋沙盘，左侧显示网络双波形、接入终端、家庭存储和运行日志，右侧可控制客厅设备。](00-docs/01-验收/家庭运行监测.png)
+![Daweiba 3DHome 夜景实拍。顶部是沙盘工具栏，中央是可旋转的镜像户型，左侧显示网络、家庭存储和运行日志，右侧是房间控制。](00-docs/01-验收/家庭运行监测.png)
 
-在线演示包含 **9 个空间、16 个模拟设备槽位和 4 个生活场景**。访客共用同一套模拟设备，也可以在自己电脑上启动独立的演示家庭。
+> [!NOTE]
+> 公网和家庭内网入口使用演示家庭，含 **9 个空间、16 个模拟设备槽位和 4 个生活场景**。真实设备接入及现场核验见下方待办。
+
+[装修试摆](https://118.196.107.182:1286/?mode=renovation&style=studio) · [爆炸视图](https://118.196.107.182:1286/?view=exploded&style=studio&time=night) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [赛博监测](https://118.196.107.182:1286/?theme=cyber&monitor=open&style=studio&time=night)
+
+## 下一步待办
+
+- [ ] **接入米家**。绑定实户设备，在沙盘上操作并核对设备回读。
+- [ ] **接入路由器**。读取真实 WAN 状态、上下行流量和在线终端数。
+- [ ] **接入 NAS**。接入群晖与威联通，核对各存储卷的容量读数。
+
+[查看实户接入的验收标准](00-docs/00-PRD/02-当前版本计划.md#下一步待办)
 
 ## 快速开始
 
@@ -60,7 +71,7 @@ cd Daweiba-3DHome
 | NAS 与米家 | 存储容量按主机和卷分别展示。连续两次独立采样达到 85% 触发提醒，连续两次低于 80% 恢复。米家在线数取同一次家庭快照。 |
 | 面板往返 | 当前浏览器实测每次取得家庭快照所用的毫秒数，涵盖网络传输和服务端处理。 |
 
-实户沿用下方的 HA 地址、令牌和 `--live` 启动方式。将示例复制到 `local/monitor.json`，替换为自己的实体 ID，删除没有的项目。只看路由器或 NAS 时，可以只配置这份文件。其他路径由 `JULONG_MONITOR_MAP` 指定。实户趋势在面板读取期间积累，服务在内存中保留最近 96 条家庭事件，重启后重新开始记录。[只读监测映射示例](config/monitor.example.json)
+实户趋势在面板读取期间积累。服务在内存中保留最近 96 条家庭事件，重启后重新记录。[配置路由器与 NAS](#接入路由器与-nas)
 
 ## 滨海新区天气与节日
 
@@ -70,9 +81,13 @@ cd Daweiba-3DHome
 
 节日倒计时在北京时间零点更新。传统节日取自香港天文台的公历农历对照表。假期和调休补班按国务院公告整理的年度日历每日同步，卡片可打开公告原文。离线时沿用上次成功记录，也可读取随附的 2026、2027 年放假安排。[天文台对照表](https://www.hko.gov.hk/tc/gts/time/conversion.htm) · [年度日历](https://github.com/NateScarlet/holiday-cn) · [日历数据许可](config/holidays/LICENSE)
 
-## 接入米家
+## 实户接入
 
-真实设备通过本机服务连接 **Home Assistant**。先在 Home Assistant 配置小米官方 Xiaomi Home Integration，完成米家账号授权，并在“开发者工具 → 状态”中找到要控制的实体。[小米官方集成](https://github.com/XiaoMi/ha_xiaomi_home) · [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/)
+实户通过本机服务连接 **Home Assistant（HA）**。米家通过设备映射接入，路由器和 NAS 通过只读监测映射接入。
+
+### 接入米家
+
+在 HA 配置小米官方 Xiaomi Home Integration，完成米家账号授权，再到「开发者工具 → 状态」找到设备的实体 ID。[小米官方集成](https://github.com/XiaoMi/ha_xiaomi_home) · [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/)
 
 1. 在项目的 `local/` 目录创建 `entities.json`。键是沙盘设备槽位，值是自己在 Home Assistant 查到的 `entity_id`。可以先接一盏客厅灯，再按需增加其他设备。[完整映射示例](config/entities.example.json)
 
@@ -91,7 +106,11 @@ cd Daweiba-3DHome
    py -3 server.py --live --port 8766 --open
    ```
 
-3. 右上角显示 **小米家庭** 后，先操作已绑定的单台设备并核对实物。服务每 8 秒同步一次，发送动作后会回读设备状态。场景中如有动作失败或仍待反馈，后续动作会停止，已完成项保留回执。
+3. 顶部工具栏显示 **小米家庭** 后，操作已绑定的单台设备并核对实物。服务每 8 秒同步一次，发送动作后会回读设备状态。场景中如有动作失败或仍待反馈，后续动作会停止，已完成项保留回执。
+
+### 接入路由器与 NAS
+
+在 HA 取得路由器或 NAS 的传感器实体后，将映射示例复制到 `local/monitor.json`，替换为真实实体 ID，并删除缺少的指标。本机使用上方的 HA 地址、令牌和 `--live` 启动方式。仅查看路由器或 NAS 时，可单独配置监测映射。可用 `JULONG_MONITOR_MAP` 指定其他位置。[只读监测映射示例](config/monitor.example.json)
 
 ## 开发与文档
 
