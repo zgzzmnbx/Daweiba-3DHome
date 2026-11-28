@@ -153,7 +153,7 @@ def check_workspace(browser, origin):
     page.get_by_role("button", name="净览沙盘").click()
     expect(page.locator(".dock")).to_be_hidden()
     expect(page.locator("#labels")).to_be_hidden()
-    expect(page.locator(".app-version")).to_have_text("v0.1.0")
+    expect(page.locator(".app-version")).to_have_text("v0.1.1")
     page.keyboard.press("Escape")
     expect(page.locator("#scenes")).to_be_visible()
     expect(page.locator("#clean-enter")).to_be_focused()

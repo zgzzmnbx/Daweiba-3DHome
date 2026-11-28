@@ -32,8 +32,10 @@ def desktop(browser, origin):
     frame = page.locator("#model-frame").bounding_box()
     rail = page.locator(".meter-rail").bounding_box()
     feed = page.locator("#event-card").bounding_box()
-    assert rail["x"] + rail["width"] <= frame["x"] and frame["y"] + frame["height"] <= feed["y"]
-    assert frame["width"] > 720 and frame["height"] > 480
+    assert rail["x"] == feed["x"] and rail["width"] == feed["width"]
+    assert rail["y"] + rail["height"] <= feed["y"] and feed["x"] + feed["width"] <= frame["x"]
+    assert feed["y"] + feed["height"] <= frame["y"] + frame["height"]
+    assert frame["width"] > 720 and frame["height"] > 610
     page.get_by_role("button", name="爆炸视图").click()
     expect(page.locator(".layer-note:visible")).to_have_count(3)
     page.get_by_role("button", name="立体", exact=True).click()
@@ -83,7 +85,18 @@ def desktop(browser, origin):
     expect(page.locator("#monitor-toggle")).to_be_visible()
     page.locator("#monitor-toggle").click()
     expect(page.locator("#log-scroll")).to_be_visible()
-    expect(page.locator(".app-version")).to_contain_text("0.1.0")
+    expect(page.locator(".app-version")).to_contain_text("0.1.1")
+    page.set_viewport_size({"width": 1160, "height": 650})
+    page.locator("#monitor-close").click()
+    page.locator("#monitor-toggle").click()
+    for show_panel in (True, False):
+        if not show_panel:
+            page.locator('button[data-panel="room-panel"]').click()
+        frame = page.locator("#model-frame").bounding_box()
+        feed = page.locator("#event-card").bounding_box()
+        assert feed["x"] + feed["width"] <= frame["x"]
+        assert feed["y"] + feed["height"] <= frame["y"] + frame["height"]
+        assert page.locator("#log-scroll").evaluate("e=>e.clientHeight > 50 && e.scrollWidth === e.clientWidth")
     assert not errors, errors
     page.close()
 

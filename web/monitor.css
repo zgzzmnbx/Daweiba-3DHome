@@ -128,7 +128,7 @@
 #fleet-strip i[data-state="online"] { background: #76b2c6; }
 #fleet-strip i[data-state="offline"] { background: var(--alarm); }
 .event-card { display: flex; flex-direction: column; padding-block: 9px 7px; background: linear-gradient(110deg, #0c2029f7, #0b1522f7 75%); }
-.event-card .monitor-head { padding-bottom: 6px; border-bottom: 1px solid #28414c; }
+.event-card .monitor-head { flex-wrap: wrap; column-gap: 6px; row-gap: 5px; padding-bottom: 6px; border-bottom: 1px solid #28414c; }
 .log-controls { display: flex; align-items: center; gap: 6px; }
 .log-controls button, .log-controls select {
   font-family: inherit; font-size: 10px; line-height: 1.4; padding: 3px 6px; min-height: 23px; color: #c4dbdf; background: #172b36; border: 1px solid #334d59; border-radius: 4px;
@@ -140,6 +140,7 @@
 #log-lines b { color: #75d7cc; font-size: 10px; }
 #log-lines b::before { content: "["; }
 #log-lines b::after { content: "]"; }
+#log-lines span { overflow-wrap: anywhere; }
 #event-card:not([data-paused]) #log-lines li[data-key]:last-child span::after {
   content: ""; display: inline-block; height: .8em; width: .48em; margin-left: .55em; vertical-align: -.05em; background: var(--signal);
 }
@@ -154,17 +155,46 @@
 
 @media (min-width: 1160px) and (min-height: 650px) {
   #workspace[data-monitor="open"]:not(.clean) .hud {
-    grid-template: "top top top" auto "meters frame panel" minmax(0,1fr) "meters feed panel" clamp(96px, 14vh, 142px) "bottom bottom bottom" auto /
-      clamp(210px, 17vw, 266px) minmax(0, 1fr) auto;
+    grid-template: "top top top" auto "meters frame panel" minmax(0,1fr) "bottom bottom bottom" auto /
+      clamp(224px, 17vw, 266px) minmax(0, 1fr) auto;
   }
   #workspace[data-monitor="open"]:not(.clean):not([data-panel]) .hud {
-    grid-template: "top top" auto "meters frame" minmax(0,1fr) "meters feed" clamp(96px, 14vh, 142px) "bottom bottom" auto / clamp(210px,17vw,266px) minmax(0,1fr);
+    grid-template: "top top" auto "meters frame" minmax(0,1fr) "bottom bottom" auto /
+      clamp(224px, 17vw, 266px) minmax(0, 1fr);
   }
   #workspace[data-monitor="open"]:not(.clean) #model-frame { grid-area: frame; }
-  #monitoring { display: contents; }
-  .meter-rail { grid-area: meters; overflow: auto; scrollbar-width: thin; align-self: start; max-height: 100%; }
-  #monitor-close { grid-area: meters; justify-self: end; align-self: start; margin: 8px; }
-  #event-card { grid-area: feed; }
+  #monitoring {
+    grid-area: meters;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-self: start;
+    max-block-size: 100%;
+    min-block-size: 0;
+  }
+  .meter-rail { overflow: auto; scrollbar-width: thin; pointer-events: auto; }
+  .meter-rail > .monitor-card { flex: none; }
+  #monitor-close { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; }
+  #event-card { flex: 0 0 clamp(130px, 16vh, 168px); padding-inline: 10px; }
+  .event-card .monitor-head h2 { font-size: 12px; gap: 4px; }
+  .event-card .monitor-head i svg { width: 13px; height: 13px; }
+  .event-card .log-controls { gap: 4px; }
+  .event-card .log-controls select { max-inline-size: 68px; }
+  .meter-rail > .monitor-card { padding-block: 10px 9px; }
+  .wan-strip { margin-block: 8px 6px; }
+  #wan-plot { height: 47px; }
+  .clients-ring { width: 66px; height: 66px; }
+  .clients-split { margin-block: 8px 10px; }
+  #log-lines li {
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 7px;
+    row-gap: 0;
+    padding-block: 3px;
+    line-height: 1.4;
+  }
+  #log-lines li + li { border-top: 1px solid #28414c80; }
+  #log-lines li > span { grid-column: 1 / -1; }
 }
 @media (max-width: 1159px), (max-height: 649px) {
   #monitoring {

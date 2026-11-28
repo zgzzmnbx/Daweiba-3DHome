@@ -155,6 +155,9 @@ export function createMonitor(activity) {
   scroll.addEventListener('scroll', () => {
     if (following && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop > 4) follow(false);
   }, { passive: true });
+  new ResizeObserver(() => {
+    if (open && following) scroll.scrollTop = scroll.scrollHeight;
+  }).observe(scroll);
   function show() {
     if (!current?.monitor) return;
     const net = current.monitor;
