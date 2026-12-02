@@ -1,14 +1,78 @@
 import { rooms, roomAt, footprint, anchors } from './plan.js';
 import { icon } from './icons.js';
 
-export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, onLoss) {
-  const [T, { OrbitControls }, { buildApartment, horizontalSurface, layerRise }, { createInkPass }, { createExhibit }, { createAssemblyGuides }] = await Promise.all([
+const esc = (value) =>
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+
+function pinValueText(device, devices) {
+  if (!device.online) return '离线';
+  if (device.kind === 'sensor') return (device.value ?? '—') + (device.unit || '');
+  if (device.kind === 'cover') {
+    return Number.isFinite(device.value) ? device.value + (device.unit || '%') : device.on ? '开启' : '关闭';
+  }
+  if (device.kind === 'light') {
+    if (!device.on) return '已关';
+    return Number.isFinite(device.value) ? device.value + (device.unit || '%') : '已开';
+  }
+  if (device.kind === 'climate') {
+    if (!device.on) return '已关';
+    return Number.isFinite(device.value) ? device.value + (device.unit || '°C') : '运行';
+  }
+  if (device.kind === 'humidifier') {
+    if (!device.on) return '已关';
+    const humSensor = device.did
+      ? devices.find(
+          (s) =>
+            s.did === device.did &&
+            s.kind === 'sensor' &&
+            /湿度|humidity/i.test(s.name) &&
+            s.online &&
+            Number.isFinite(s.value),
+        )
+      : null;
+    if (humSensor) return humSensor.value + (humSensor.unit || '%');
+    if (Number.isFinite(device.humidity)) return device.humidity + '%';
+    if (device.modeLabel) return device.modeLabel;
+    if (Number.isFinite(device.value)) return device.value + (device.unit || '%');
+    return '加湿';
+  }
+  if (device.kind === 'switch') {
+    if (!device.on) return '已关';
+    const pwrSensor = device.did
+      ? devices.find(
+          (s) =>
+            s.did === device.did &&
+            s.kind === 'sensor' &&
+            /功率|power/i.test(s.name) &&
+            s.online &&
+            Number.isFinite(s.value),
+        )
+      : null;
+    if (pwrSensor) return pwrSensor.value + (pwrSensor.unit || 'W');
+    const pwrMetric = (device.metrics || []).find((m) => /功率/.test(m.label) || m.unit === 'W');
+    if (pwrMetric && pwrMetric.value != null) return pwrMetric.value + (pwrMetric.unit || 'W');
+    return '已开';
+  }
+  if (device.kind === 'router') {
+    const devMetric = (device.metrics || []).find((m) => /在线设备/.test(m.label));
+    if (devMetric && devMetric.value != null) return devMetric.value + '台';
+    return '在线';
+  }
+  return device.on === true ? '已开' : device.on === false ? '已关' : '在线';
+}
+
+export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, onLoss, onCat = () => {}) {
+  const [T, { OrbitControls }, { buildApartment, horizontalSurface, layerRise, lightBands }, { createInkPass }, { createExhibit }, { createAssemblyGuides }, { createSiameseCat }] = await Promise.all([
     import('three'),
     import('./vendor/three/OrbitControls.js'),
     import('./model.js'),
     import('./ink.js'),
     import('./exhibit.js'),
     import('./assembly.js'),
+    import('./cat.js'),
   ]);
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.setClearColor(0xf5f6f8, 0);
@@ -63,6 +127,17 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   const exhibit = createExhibit(renderer);
   scene.add(exhibit.root);
   const guides = createAssemblyGuides(scene, labelLayer);
+  let cat = null;
+  try {
+    cat = createSiameseCat({
+      lightMaterial: apartment.lightMaterial,
+      lightBands,
+      onReady: () => redraw(),
+    });
+    scene.add(cat.root);
+  } catch (err) {
+    console.warn('暹罗小猫初始化失败', err);
+  }
   let edit = null, editFrame = null, prior = null;
   apartment.root.traverse(object => {
     if (object.isMesh && !object.material.transparent) object.layers.enable(2);
@@ -95,7 +170,35 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     height = 0;
   const labels = new Map();
   let showDevices = false;
+  let focusedDeviceId = null;
+  let anchorPick = null;
   const devicePins = new Map();
+  const leaderSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  leaderSvg.setAttribute('class', 'pin-leaders');
+  leaderSvg.setAttribute('aria-hidden', 'true');
+  leaderSvg.style.display = 'none';
+  labelLayer.prepend(leaderSvg);
+
+  const reticle = new T.Group();
+  reticle.visible = false;
+  reticle.renderOrder = 10;
+  const reticleRing = new T.Mesh(
+    new T.RingGeometry(0.11, 0.165, 32),
+    new T.MeshBasicMaterial({ color: 0x5ff5e6, side: T.DoubleSide, transparent: true, opacity: 0.92, depthTest: false }),
+  );
+  reticleRing.rotation.x = -Math.PI / 2;
+  const reticleDot = new T.Mesh(
+    new T.SphereGeometry(0.045, 14, 10),
+    new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96, depthTest: false }),
+  );
+  const reticleStem = new T.Mesh(
+    new T.CylinderGeometry(0.012, 0.012, 0.34, 10),
+    new T.MeshBasicMaterial({ color: 0x5ff5e6, transparent: true, opacity: 0.65, depthTest: false }),
+  );
+  reticleStem.position.y = 0.17;
+  for (const part of [reticleRing, reticleDot, reticleStem]) part.raycast = () => {};
+  reticle.add(reticleRing, reticleDot, reticleStem);
+  scene.add(reticle);
   for (const room of rooms) {
     const label = document.createElement('button');
     label.className = 'map-label';
@@ -148,14 +251,17 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     }
     move(start);
   }
-  function paint() {
+  function paint(now = performance.now()) {
     request = 0;
     if (!shown || document.hidden || width < 2 || height < 2) return;
+    const animateCat = shown && !document.hidden && !edit && !reduceMotion.matches;
+    cat?.update(now, animateCat);
     exhibit.reflect(scene, camera, width, height);
     renderer.render(scene, camera);
     ink.draw();
     if (edit) { edit.project(width,height,safeArea); return; }
     guides.project(spread, camera, width, height, safeArea);
+    const mapObstacles = [];
     for (const room of rooms) {
       const label = labels.get(room.id),
         selected = room.id === activeId;
@@ -166,19 +272,137 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       label.classList.toggle('selected', selected);
       label.style.left = x + 'px';
       label.style.top = y + 'px';
+      if (!label.hidden) {
+        mapObstacles.push({
+          lx: x,
+          ly: y,
+          w: Math.max(42, label.offsetWidth || 56),
+          h: Math.max(20, label.offsetHeight || 24),
+        });
+      }
     }
-    for (const { el, device } of devicePins.values()) {
-      el.hidden = !showDevices || device.room !== activeId || !device.bound;
-      if (el.hidden) continue;
-      projected.fromArray(anchors[device.id]);
-      projected.y += (device.kind === 'cover' || device.kind === 'climate' ? layerRise.shell : layerRise.furniture) * spread;
+    const visiblePins = [];
+    for (const pin of devicePins.values()) {
+      const { el, device, pos } = pin;
+      const explicitPin = typeof device.pin === 'boolean';
+      const wantShow = showDevices && device.bound && (explicitPin ? device.pin === true : device.room === activeId);
+      if (!wantShow) {
+        el.hidden = true;
+        continue;
+      }
+      projected.fromArray(pos);
+      const isShell = device.kind === 'cover' || device.kind === 'climate';
+      projected.y += (isShell ? layerRise.shell : layerRise.furniture) * spread;
       projected.project(camera);
-      const x = ((projected.x + 1) * width) / 2,
-        y = ((1 - projected.y) * height) / 2;
-      el.hidden = x < 12 || x > width - 12 || y < 12 || y > height - 12;
-      el.style.left = x + 'px';
-      el.style.top = y + 'px';
+      const ax = ((projected.x + 1) * width) / 2,
+        ay = ((1 - projected.y) * height) / 2;
+      if (ax < 12 || ax > width - 12 || ay < 12 || ay > height - 12) {
+        el.hidden = true;
+        continue;
+      }
+      visiblePins.push({
+        pin,
+        ax,
+        ay,
+        isFocused: device.id === focusedDeviceId,
+        isActiveRoom: device.room === activeId,
+        isShell,
+      });
     }
+    if (!visiblePins.length) {
+      leaderSvg.innerHTML = '';
+      leaderSvg.style.display = 'none';
+    } else {
+      const useCompact = visiblePins.length > 5 || width < 620;
+      for (const item of visiblePins) {
+        const { pin } = item;
+        const compact = useCompact && !item.isFocused && !item.isActiveRoom;
+        pin.el.classList.toggle('compact', compact);
+        pin.el.classList.toggle('selected', item.isFocused);
+        pin.el.hidden = false;
+      }
+      for (const item of visiblePins) {
+        const compact = item.pin.el.classList.contains('compact');
+        item.w = Math.max(40, item.pin.el.offsetWidth || (compact ? 60 : 114));
+        item.h = Math.max(22, item.pin.el.offsetHeight || 26);
+        const yLift = mode === 'top' ? 22 : 30;
+        item.lx = item.ax;
+        item.ly = item.ay - yLift;
+      }
+      visiblePins.sort((a, b) => {
+        const pa = (a.isFocused ? 4 : 0) + (a.isActiveRoom ? 2 : 0) + (a.pin.device.on ? 1 : 0);
+        const pb = (b.isFocused ? 4 : 0) + (b.isActiveRoom ? 2 : 0) + (b.pin.device.on ? 1 : 0);
+        return pb - pa;
+      });
+      const clampItem = (item) => {
+        const hw = item.w / 2 + 8;
+        const hh = item.h / 2 + 8;
+        item.lx = T.MathUtils.clamp(item.lx, Math.max(hw, item.ax - 96), Math.min(width - hw, item.ax + 96));
+        item.ly = T.MathUtils.clamp(item.ly, Math.max(hh + 44, item.ay - 96), Math.min(height - hh, item.ay + 96));
+      };
+      for (const item of visiblePins) clampItem(item);
+      for (let pass = 0; pass < 4; pass++) {
+        for (const item of visiblePins) {
+          if (spread > 0.25 && item.isShell) continue;
+          for (const obs of mapObstacles) {
+            const dx = item.lx - obs.lx;
+            const dy = item.ly - obs.ly;
+            const ox = (item.w + obs.w) / 2 + 8 - Math.abs(dx);
+            const oy = (item.h + obs.h) / 2 + 8 - Math.abs(dy);
+            if (ox <= 0 || oy <= 0) continue;
+            if (ox < oy * 0.7) item.lx += (dx === 0 ? 1 : Math.sign(dx)) * ox;
+            else item.ly += (dy === 0 ? -1 : Math.sign(dy)) * oy;
+            clampItem(item);
+          }
+        }
+        for (let i = 0; i < visiblePins.length; i++) {
+          for (let j = i + 1; j < visiblePins.length; j++) {
+            const a = visiblePins[i], b = visiblePins[j];
+            if (spread > 0.25 && a.isShell !== b.isShell) continue;
+            const dx = b.lx - a.lx;
+            const dy = b.ly - a.ly;
+            const ox = (a.w + b.w) / 2 + 8 - Math.abs(dx);
+            const oy = (a.h + b.h) / 2 + 6 - Math.abs(dy);
+            if (ox <= 0 || oy <= 0) continue;
+            const fixedA = a.isFocused && !b.isFocused;
+            const shareA = fixedA ? 0.15 : 0.5;
+            const shareB = 1 - shareA;
+            if (ox < oy * 0.85) {
+              const dir = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx);
+              a.lx -= dir * ox * shareA;
+              b.lx += dir * ox * shareB;
+            } else {
+              const dir = dy === 0 ? (i % 2 === 0 ? -1 : 1) : Math.sign(dy);
+              a.ly -= dir * oy * shareA;
+              b.ly += dir * oy * shareB;
+            }
+            clampItem(a);
+            clampItem(b);
+          }
+        }
+      }
+      leaderSvg.style.display = '';
+      leaderSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      const segments = [];
+      for (const item of visiblePins) {
+        const { pin, ax, ay, lx, ly, h } = item;
+        pin.el.style.left = lx + 'px';
+        pin.el.style.top = ly + 'px';
+        const anchorY = Math.abs(ay - ly) < h * 0.45 ? ly : ay > ly ? ly + h * 0.46 : ly - h * 0.46;
+        const cls =
+          'pin-leader' +
+          (item.isFocused ? ' selected' : '') +
+          (pin.device.online && pin.device.on ? ' on' : !pin.device.online ? ' offline' : '');
+        segments.push(
+          `<g class="${cls}">` +
+            `<line class="pin-leader-line" x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${anchorY.toFixed(1)}"/>` +
+            `<circle class="pin-leader-dot" cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${item.isFocused ? '3.4' : '2.7'}"/>` +
+            `</g>`,
+        );
+      }
+      leaderSvg.innerHTML = segments.join('');
+    }
+    if (animateCat && cat?.isAnimating()) redraw();
   }
   function redraw() {
     if (!request && shown && !document.hidden) request = requestAnimationFrame(paint);
@@ -316,6 +540,36 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   control.addEventListener('start', () => { stopTravel(); movingPose = false; });
   const ray = new T.Raycaster(),
     hitPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  function pickSurfacePoint(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(
+      new T.Vector2((2 * (clientX - r.left)) / r.width - 1, 1 - (2 * (clientY - r.top)) / r.height),
+      camera,
+    );
+    const candidates = apartment.root.children.filter((x) => x.visible);
+    const hit = ray.intersectObjects(candidates, true).find((h) => {
+      for (let obj = h.object; obj; obj = obj.parent) if (!obj.visible) return false;
+      return true;
+    });
+    return hit?.point || (mode !== 'exploded' && ray.ray.intersectPlane(hitPlane, new T.Vector3()));
+  }
+  function toAnchorCoords(point, heightMode = 'auto') {
+    const x = Math.round(T.MathUtils.clamp(point.x, 0.12, 9.28) * 1000) / 1000;
+    const z = Math.round(T.MathUtils.clamp(point.z, 0.12, 8.73) * 1000) / 1000;
+    const rawY = heightMode === 'auto' ? point.y + 0.08 : Number(heightMode);
+    const y = Math.round(T.MathUtils.clamp(rawY, 0.15, 2.50) * 1000) / 1000;
+    return [x, y, z];
+  }
+  function cancelAnchorPick(notify = false) {
+    const active = anchorPick;
+    if (!active) return;
+    anchorPick = null;
+    reticle.visible = false;
+    delete mount.dataset.pickingAnchor;
+    labelLayer.classList.remove('picking-anchor');
+    redraw();
+    if (notify) active.onCancel?.();
+  }
   let down = null,
     touchedMultiple = false;
   mount.addEventListener('pointerdown', (e) => {
@@ -332,6 +586,15 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   mount.addEventListener('pointermove', (e) => {
     if (down && down.id === e.pointerId && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 5)
       down.moved = true;
+    if (anchorPick && shown && !edit) {
+      const point = pickSurfacePoint(e.clientX, e.clientY);
+      if (point) {
+        const [ax, ay, az] = toAnchorCoords(point, anchorPick.heightMode);
+        reticle.position.set(ax, ay, az);
+        reticle.visible = true;
+        redraw();
+      }
+    }
   });
   mount.addEventListener('pointerup', (e) => {
     if (!down || down.id !== e.pointerId) return;
@@ -342,17 +605,19 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       down.button === 0 && e.button === 0;
     down = null;
     if (!click || edit) return;
-    const r = canvas.getBoundingClientRect();
-    ray.setFromCamera(
-      new T.Vector2((2 * (e.clientX - r.left)) / r.width - 1, 1 - (2 * (e.clientY - r.top)) / r.height),
-      camera,
-    );
-    const candidates = apartment.root.children.filter((x) => x.visible);
-    const hit = ray.intersectObjects(candidates, true).find((h) => {
-      for (let obj = h.object; obj; obj = obj.parent) if (!obj.visible) return false;
-      return true;
-    });
-    const point = hit?.point || (mode !== 'exploded' && ray.ray.intersectPlane(hitPlane, new T.Vector3()));
+    const point = pickSurfacePoint(e.clientX, e.clientY);
+    if (anchorPick) {
+      if (!point) return;
+      const coords = toAnchorCoords(point, anchorPick.heightMode);
+      const onPick = anchorPick.onPick;
+      cancelAnchorPick(false);
+      onPick?.(coords);
+      return;
+    }
+    if (cat?.root.visible && ray.intersectObject(cat.pickTarget, true).length) {
+      onCat(cat.pet());
+      redraw();
+    }
     const room = point && roomAt(point.x, point.z);
     if (room) onRoom(room.id);
   });
@@ -378,6 +643,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       prior = {mode,shown,pose:cameraPose(),spread,fullWalls,portraitAngle,assembledPose};
       stopTravel(); stopFold();
       mode = 'iso'; shown = true; fullWalls = false; editFrame = safe;
+      cat?.setVisible(false);
       apartment.setFull(false); apartment.setEditing(true); setSpread(0);
       selectedSurface.visible = outline.visible = false;
       edit = createScene(apartment,mount,camera,redraw);
@@ -393,6 +659,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       if (!edit) return;
       const current = edit; edit = null; current.dispose(); layout.unobserve(editFrame); editFrame = null;
       ({mode,shown,fullWalls,portraitAngle,assembledPose} = prior);
+      cat?.setVisible(true);
       apartment.setEditing(false); apartment.setFull(fullWalls); setSpread(prior.spread);
       selectedSurface.visible = outline.visible = true; control.enableRotate = mode !== 'top';
       placeCamera(prior.pose,prior.pose,1); prior = null;
@@ -420,6 +687,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     setFinish(style, night = false) {
       apartment.setFinish(style);
       apartment.setNight(night);
+      cat?.setFinish(style, night);
       ink.setFinish(style, night);
       exhibit.setNight(night);
       const clay = style === 'clay';
@@ -504,35 +772,98 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     update(devices) {
       apartment.update(devices);
       renderer.shadowMap.needsUpdate = true;
+      const byId = new Map(devices.map(d => [d.id, d]));
+      for (const [id, pin] of devicePins) {
+        const next = byId.get(id);
+        if (!next || (!anchors[id] && !next.bound)) {
+          pin.el.remove();
+          devicePins.delete(id);
+        }
+      }
+      const dynamicByRoom = new Map();
+      for (const d of devices) {
+        const hasAnchor = Array.isArray(d.anchor) && d.anchor.length === 3;
+        if (!hasAnchor && !anchors[d.id] && d.bound) {
+          if (!dynamicByRoom.has(d.room)) dynamicByRoom.set(d.room, []);
+          dynamicByRoom.get(d.room).push(d.id);
+        }
+      }
       for (const device of devices) {
-        if (!anchors[device.id]) continue;
+        let pos =
+          Array.isArray(device.anchor) && device.anchor.length === 3
+            ? [...device.anchor]
+            : anchors[device.id];
+        if (!pos) {
+          if (!device.bound) continue;
+          const room = rooms.find(r => r.id === device.room);
+          const group = dynamicByRoom.get(device.room) || [device.id];
+          const idx = group.indexOf(device.id);
+          const [cx, cz] = room ? room.label : [4.7, 4.4];
+          if (group.length <= 1) pos = [cx, 0.85, cz];
+          else {
+            const angle = -Math.PI * 0.25 + (idx / group.length) * Math.PI * 2;
+            pos = [cx + Math.cos(angle) * 0.95, 0.85, cz + Math.sin(angle) * 0.95];
+          }
+        }
+        const valText = pinValueText(device, devices);
+        const signature = `${device.kind}|${device.name}|${valText}`;
         let pin = devicePins.get(device.id);
         if (!pin) {
           const el = document.createElement('button');
           el.className = 'device-pin';
           el.type = 'button';
           el.hidden = true;
-          el.innerHTML = icon(device.kind);
-          el.setAttribute('aria-label', '定位' + device.name);
           el.addEventListener('click', () => onDevice(device.id));
           labelLayer.append(el);
-          pin = { el, device };
+          pin = { el, device, kind: device.kind, pos, sig: '' };
           devicePins.set(device.id, pin);
         }
+        if (pin.sig !== signature) {
+          pin.el.innerHTML =
+            `<span class="pin-icon">${icon(device.kind)}</span>` +
+            `<span class="pin-name">${esc(device.name)}</span>` +
+            `<span class="pin-val">${esc(valText)}</span>`;
+          pin.sig = signature;
+          pin.kind = device.kind;
+        }
         pin.device = device;
-        pin.el.classList.toggle('on', device.online && !!device.on);
-        pin.el.title =
-          device.name +
-          ' · ' +
-          (!device.online
-            ? '离线'
-            : device.kind === 'sensor'
-              ? (device.value ?? '—') + device.unit
-              : device.on
-                ? '已开启'
-                : '已关闭');
+        pin.pos = pos;
+        pin.el.setAttribute('aria-label', '定位' + device.name);
+        pin.el.classList.toggle('on', device.online && (device.on === true || device.kind === 'router' || device.kind === 'sensor'));
+        pin.el.classList.toggle('offline', !device.online);
+        pin.el.classList.toggle('selected', device.id === focusedDeviceId);
+        pin.el.title = `${device.name} · ${valText}`;
       }
       redraw();
+    },
+    setFocusedDevice(id) {
+      focusedDeviceId = id || null;
+      for (const [pid, pin] of devicePins) {
+        pin.el.classList.toggle('selected', pid === focusedDeviceId);
+      }
+      redraw();
+    },
+    beginAnchorPick({ initialAnchor = null, heightMode = 'auto', onPick, onCancel } = {}) {
+      cancelAnchorPick(false);
+      anchorPick = { heightMode, onPick, onCancel };
+      mount.dataset.pickingAnchor = 'true';
+      labelLayer.classList.add('picking-anchor');
+      if (Array.isArray(initialAnchor) && initialAnchor.length === 3) {
+        reticle.position.set(initialAnchor[0], initialAnchor[1], initialAnchor[2]);
+        reticle.visible = true;
+      }
+      redraw();
+    },
+    setAnchorHeightMode(heightMode) {
+      if (!anchorPick) return;
+      anchorPick.heightMode = heightMode || 'auto';
+      if (reticle.visible && anchorPick.heightMode !== 'auto') {
+        reticle.position.y = T.MathUtils.clamp(Number(anchorPick.heightMode), 0.15, 2.50);
+        redraw();
+      }
+    },
+    cancelAnchorPick(notify = true) {
+      cancelAnchorPick(notify);
     },
   };
 }

@@ -64,27 +64,39 @@ def check(browser, origin):
         page.clock.run_for(32)
         return pose(page)
 
+    def stream(ms):
+        page.clock.run_for(ms)
+        return pose(page)
+
     def click(selector):
         page.locator(selector).click(force=True)
 
     page.mouse.move(4, 4)
     base = advance(64)
     check_angle(base, advance(7800), 0)
-    advance(170)
-    partial = advance(700)
-    assert 2 < (partial[0] - base[0]) % 360 < 43, (base, partial)
+    advance(250)
+    # Continuous smooth rotation: three consecutive 1s windows should advance steadily at ~6 deg/s with no dwell.
+    s1 = stream(1000)
+    s2 = stream(1000)
+    s3 = stream(1000)
+    for prev_pose, next_pose in ((base, s1), (s1, s2), (s2, s3)):
+        delta = (next_pose[0] - prev_pose[0] + 180) % 360 - 180
+        assert 4.5 <= delta <= 7.5, (prev_pose, next_pose, delta)
+        for x, y in zip(prev_pose[1:3], next_pose[1:3]):
+            assert math.isclose(x, y, rel_tol=0.0001), (prev_pose, next_pose)
+
+    # Moving the mouse stops continuous rotation immediately with zero extra-frame drift and resets idle delay.
     page.mouse.move(5, 4)
-    check_angle(partial, advance(7200), 0)
-    advance(830)
-    stop = advance(1700)
-    check_angle(partial, stop, 45)
-    check_angle(stop, advance(3200), 0)
-    advance(360)
-    check_angle(stop, advance(1700), 45)
+    check_angle(s3, advance(7200), 0)
+    advance(850)
+    resumed = stream(1000)
+    delta_resumed = (resumed[0] - s3[0] + 180) % 360 - 180
+    assert 4.5 <= delta_resumed <= 7.5, (s3, resumed, delta_resumed)
 
     # Holding the mouse and working in a modal suspend the full idle interval.
     page.mouse.down()
     held = pose(page)
+    check_angle(held, stream(1000), 0)
     check_angle(held, advance(15000), 0)
     page.mouse.up()
     click("#connection")
@@ -118,8 +130,14 @@ def check(browser, origin):
     check_angle(base, advance(600), -45)
     check_angle(base, advance(16000), -45)
     page.reload()
+    expect(auto).to_be_visible(timeout=30000)
     expect(auto).to_have_attribute("aria-pressed", "false")
+    before_toggle = advance(64)
     click("#auto-turn")
+    expect(auto).to_have_attribute("aria-pressed", "true")
+    after_toggle = stream(1000)
+    delta_toggle = (after_toggle[0] - before_toggle[0] + 180) % 360 - 180
+    assert 4.5 <= delta_toggle <= 7.5, (before_toggle, after_toggle, delta_toggle)
     click('[data-view="top"]')
     expect(auto).to_be_hidden()
     top = advance(64)

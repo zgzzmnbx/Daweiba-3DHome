@@ -67,7 +67,7 @@
                 <div class="camera-tools" role="group" aria-label="镜头与标注">
                   <div id="turntable-controls" class="tool-row" role="group" aria-label="定角旋转" hidden>
                     <button data-turn="-1" title="向左旋转 45°" aria-label="向左旋转45度"><i data-icon="right"></i></button>
-                    <button id="auto-turn" aria-label="自动巡转" aria-pressed="false" title="自动巡转 · 静置 8 秒后每档旋转 45°"><i data-icon="orbit"></i></button>
+                    <button id="auto-turn" aria-label="自动巡转" aria-pressed="false" title="自动巡转 · 静置后缓慢连续旋转"><i data-icon="orbit"></i></button>
                     <button data-turn="1" title="向右旋转 45°" aria-label="向右旋转45度"><i data-icon="right"></i></button>
                   </div>
                   <div class="tool-row">
@@ -75,9 +75,10 @@
                     <button id="zoom-in" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
                     <button id="reset-view" title="复位视角" aria-label="复位视角"><i data-icon="frame"></i></button>
                     <button id="height-button" title="完整墙高" aria-label="完整墙高" aria-pressed="false"><i data-icon="wall"></i></button>
-                    <button id="hotspots-button" title="当前房间设备点位" aria-label="当前房间设备点位" aria-pressed="false"><i data-icon="pin"></i></button>
+                    <button id="hotspots-button" title="沙盘设备标签" aria-label="沙盘设备标签" aria-pressed="false"><i data-icon="pin"></i></button>
                     <button id="labels-button" title="显示全部房间标签" aria-label="显示全部房间标签" aria-pressed="false"><i data-icon="tag"></i></button>
                     <button id="clean-enter" title="净览沙盘" aria-label="净览沙盘"><i data-icon="expand"></i></button>
+                    <button id="fullscreen-toggle" type="button" title="全屏模式" aria-label="全屏模式" aria-pressed="false"><i data-icon="fullscreen"></i></button>
                   </div>
                 </div>
                 <span class="toolbar-divider" role="separator" aria-orientation="vertical"></span>
@@ -115,6 +116,20 @@
           <label id="spread-control" class="float-card" hidden>
             <span>分层间距</span><input type="range" id="spread-amount" min="0" max="100" step="1" value="100" aria-label="分层间距"><output for="spread-amount">100%</output>
           </label>
+          <div id="anchor-picker" class="float-card" hidden role="region" aria-label="设置设备沙盘锚点">
+            <span id="anchor-picker-label">点击沙盘模型或地坪设定设备锚点</span>
+            <div class="anchor-heights" role="group" aria-label="锚点高度预设">
+              <button type="button" data-anchor-height="auto" aria-pressed="true">贴面</button>
+              <button type="button" data-anchor-height="0.35" aria-pressed="false">地面</button>
+              <button type="button" data-anchor-height="0.95" aria-pressed="false">台面</button>
+              <button type="button" data-anchor-height="1.65" aria-pressed="false">壁挂</button>
+              <button type="button" data-anchor-height="2.25" aria-pressed="false">吸顶</button>
+            </div>
+            <div class="anchor-picker-actions">
+              <button id="anchor-reset" type="button">重置默认</button>
+              <button id="anchor-cancel" type="button">取消</button>
+            </div>
+          </div>
         </div>
 
         <aside id="monitoring" aria-label="家庭运行监测" hidden>
@@ -161,6 +176,7 @@
             <div class="panel-top">
               <h2 id="room-panel-title" tabindex="-1"><i data-icon="sliders"></i>房间控制</h2>
               <button id="focus-room" title="将镜头移近当前房间" aria-label="房间特写" disabled><i data-icon="frame"></i>特写</button>
+              <button id="room-settings" class="icon-btn" title="米家设备映射设置" aria-label="米家设备映射设置" hidden><i data-icon="settings"></i></button>
               <button id="refresh" class="icon-btn" title="同步设备状态" aria-label="同步设备状态"><i data-icon="refresh"></i></button>
               <button data-close-panel class="icon-btn" title="收起房间控制" aria-label="收起房间控制"><i data-icon="x"></i></button>
             </div>
@@ -186,6 +202,7 @@
             <div class="panel-top">
               <h2 id="inventory-title" tabindex="-1"><i data-icon="grid"></i>设备清单</h2>
               <span id="filter-count"></span>
+              <button id="inventory-settings" class="icon-btn" title="米家设备映射设置" aria-label="米家设备映射设置" hidden><i data-icon="settings"></i></button>
               <button data-close-panel class="icon-btn" title="收起设备清单" aria-label="收起设备清单"><i data-icon="x"></i></button>
             </div>
             <div class="inventory-tools">
@@ -286,6 +303,32 @@
       </div>
       <div id="dialog-body"></div>
       <div id="dialog-actions"></div>
+    </dialog>
+    <dialog id="mijia-settings" aria-labelledby="settings-title" closedby="any">
+      <div class="dialog-head">
+        <h2 id="settings-title">米家设备映射设置</h2>
+        <form method="dialog"><button class="icon-btn" aria-label="关闭" autofocus><i data-icon="x"></i></button></form>
+      </div>
+      <p class="settings-lead">选择要同步到主页面与 3D 沙盘的米家设备，配置所属房间、显示名称、控制类型，以及是否在沙盘常驻设备标签与 3D 锚点位置。</p>
+      <div class="settings-tools">
+        <label class="search"><i data-icon="search"></i><input id="settings-query" type="search" placeholder="搜索设备、型号或米家房间" aria-label="搜索米家设备" /></label>
+        <select id="settings-filter" aria-label="筛选米家设备">
+          <option value="usable">可用设备</option>
+          <option value="online">仅在线</option>
+          <option value="enabled">已启用</option>
+          <option value="all">全部设备</option>
+        </select>
+        <button id="settings-sync" type="button" class="secondary"><i data-icon="refresh"></i><span>同步米家设备</span></button>
+      </div>
+      <div id="settings-status" class="settings-status" role="status"></div>
+      <div id="settings-list" class="settings-list panel-scroll"></div>
+      <div class="settings-foot">
+        <span id="settings-summary"></span>
+        <div class="settings-actions">
+          <button id="settings-cancel" type="button" class="secondary">取消</button>
+          <button id="settings-save" type="button" class="primary">保存并生效</button>
+        </div>
+      </div>
     </dialog>
     <div id="toast" role="status" aria-live="polite"></div>
   </body>

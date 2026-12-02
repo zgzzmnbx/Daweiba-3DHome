@@ -48,7 +48,7 @@ const finishes = {
 };
 
 // Flat pools of light describe curved upholstery; the surface itself stays smooth.
-const lightBands = new T.DataTexture(new Uint8Array([18, 18, 42, 72, 125, 181, 225, 251]), 8, 1, T.RedFormat);
+export const lightBands = new T.DataTexture(new Uint8Array([18, 18, 42, 72, 125, 181, 225, 251]), 8, 1, T.RedFormat);
 lightBands.magFilter = lightBands.minFilter = T.NearestFilter;
 lightBands.needsUpdate = true;
 const paint = (color, map = null) => new T.MeshToonMaterial({ color, map, gradientMap: lightBands });
@@ -725,6 +725,9 @@ export function buildApartment(manager) {
   return {
     root,
     interior,
+    lightMaterial(material, emission = 0, layerOffset) {
+      lighting.apply(material, emission, layerOffset);
+    },
     setEditing(value) {
       editing = value;
       layers.furniture.visible = !value;
@@ -758,11 +761,13 @@ export function buildApartment(manager) {
       lighting.update(devices);
       for (const { room, halo } of halos) halo.material.opacity = 0.31 * lighting.power(room);
       for (const [room, glow] of Object.entries(glows)) {
-        const lamp = devices.find((d) => d.room === room && d.kind === 'light');
-        glow.material.opacity = lamp?.online && lamp.on ? 0.14 + (0.27 * (lamp.value ?? 100)) / 100 : 0;
+        const lights = devices.filter((d) => d.room === room && d.kind === 'light' && d.online && d.on);
+        const level = lights.reduce((best, d) => Math.max(best, d.value ?? 100), 0);
+        glow.material.opacity = lights.length ? 0.14 + (0.27 * level) / 100 : 0;
       }
       for (const [room, drape] of Object.entries(curtains)) {
-        const d = devices.find((d) => d.room === room && d.kind === 'cover');
+        const d = devices.find((d) => d.room === room && d.kind === 'cover' && d.bound)
+          || devices.find((d) => d.room === room && d.kind === 'cover');
         const known = d?.online && typeof d.value === 'number';
         drape.left.visible = drape.right.visible = known;
         if (known) drape.set(d.value);

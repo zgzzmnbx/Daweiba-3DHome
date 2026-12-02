@@ -30,6 +30,10 @@ const paths = {
   frame: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><circle cx="12" cy="12" r="3"/>',
   expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
   collapse: '<path d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/>',
+  fullscreen:
+    '<path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5M9 9 3.5 3.5M15 9l5.5-5.5M9 15l-5.5 5.5M15 15l5.5 5.5"/>',
+  fullscreenExit:
+    '<path d="M8 3v5H3M16 3v5h5M8 21v-5H3M16 21v-5h5M3.5 3.5 8 8M20.5 3.5 16 8M3.5 20.5 8 16M20.5 20.5 16 16"/>',
   sofa: '<path d="M5.5 12V8.5a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3V12M4 11a2 2 0 0 1 2 2v1h12v-1a2 2 0 1 1 4 0v4a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 17v-4a2 2 0 0 1 2-2zm1 7.5V21m14-2.5V21"/>',
   dining: '<path d="M5 3v6m3-6v6M3 3v5a3 3 0 0 0 6 0V3m-3 8v10m12 0V3c-3 2-4 6-4 11h4"/>',
   door: '<path d="M4 21h16M6 21V4h12v17M9 6l6-1v15l-6-2z"/>',
@@ -43,6 +47,14 @@ const paths = {
   climate:
     '<rect x="2.8" y="4" width="18.4" height="11" rx="2.2"/><path d="M5.5 11h13m-12 8 1-2m4 4 1-4m4 3 .8-3M17 7h1"/>',
   switch: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 8v3m6-3v3m-4 5h2"/>',
+  camera:
+    '<rect x="3" y="6" width="13" height="12" rx="2.2"/><path d="m16 10 5-3v10l-5-3z"/><circle cx="9.5" cy="12" r="2.2"/>',
+  speaker:
+    '<rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="8" r="1.4"/><circle cx="12" cy="14.5" r="3"/>',
+  router:
+    '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 13V6m5 7V4m5 9V6M7 16.5h2m3 0h2m3 0h1"/>',
+  humidifier:
+    '<path d="M12 3.5C9.4 7.3 6.5 10.6 6.5 14a5.5 5.5 0 0 0 11 0c0-3.4-2.9-6.7-5.5-10.5z"/><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5"/>',
   sensor: '<path d="M9 14.8V5a3 3 0 0 1 6 0v9.8a5 5 0 1 1-6 0zM12 7v10"/><circle cx="12" cy="18" r="1"/>',
   home: '<path d="m2.5 11 9.5-8 9.5 8M5 10v10h5v-6h4v6h5V10"/>',
   out: '<path d="M12 4H4v16h8m2-12 4 4-4 4m-6-4h12"/>',
@@ -55,6 +67,8 @@ const paths = {
   plug: '<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0zm6 9v5"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+  settings:
+    '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
 };
 export function icon(name) {
   return (

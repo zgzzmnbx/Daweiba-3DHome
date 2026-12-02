@@ -1,0 +1,51 @@
+{
+  "living_light": {
+    "did": "1234567890",
+    "name": "客厅主灯",
+    "model": "yeelink.light.ceiling1",
+    "props": {
+      "on": [2, 1],
+      "level": [2, 2]
+    }
+  },
+  "living_curtain": {
+    "did": "2345678901",
+    "name": "客厅窗帘",
+    "model": "dooya.curtain.m1",
+    "props": {
+      "level": [2, 2],
+      "current_level": [2, 3]
+    }
+  },
+  "living_ac": {
+    "did": "3456789012",
+    "name": "客厅空调",
+    "model": "xiaomi.aircondition.mc5",
+    "props": {
+      "on": [2, 1],
+      "mode": { "siid": 2, "piid": 2, "start": 2 },
+      "level": { "siid": 2, "piid": 4, "min": 16, "max": 31, "step": 0.5, "unit": "°C" }
+    }
+  },
+  "study_plug": {
+    "did": "4567890123",
+    "name": "书桌插座",
+    "props": {
+      "on": [2, 1]
+    }
+  },
+  "balcony_temp": {
+    "did": "5678901234",
+    "name": "温度传感器",
+    "props": {
+      "value": { "siid": 2, "piid": 1, "unit": "°C" }
+    }
+  },
+  "balcony_humidity": {
+    "did": "5678901234",
+    "name": "湿度传感器",
+    "props": {
+      "value": { "siid": 2, "piid": 2, "unit": "%" }
+    }
+  }
+}

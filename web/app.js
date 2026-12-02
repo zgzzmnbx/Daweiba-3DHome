@@ -5,6 +5,7 @@ import { drawings } from './drawings.js';
 import { createTurntable } from './turntable.js';
 import { createOutdoor } from './outdoor.js';
 import { createMonitor } from './monitor.js';
+import { createMijiaSettings } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -13,7 +14,47 @@ const esc = (value) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 const getRoom = (id) => rooms.find((r) => r.id === id);
-const types = { light: '灯光', cover: '窗帘', climate: '空调', switch: '插座', sensor: '传感器' };
+const types = {
+  light: '灯光',
+  cover: '窗帘',
+  climate: '空调',
+  humidifier: '加湿器',
+  switch: '插座',
+  camera: '摄像机',
+  speaker: '音箱',
+  router: '路由器',
+  sensor: '传感器',
+};
+const expandedDevices = new Set();
+let focusedDeviceId = null;
+let pinsUserTouched = false;
+let anchorPickState = null;
+const pinOverrideKey = 'julong.sandbox.pinOverrides.v1';
+let pinOverrides = {};
+try {
+  const rawOverrides = localStorage.getItem(pinOverrideKey);
+  if (rawOverrides) {
+    const parsed = JSON.parse(rawOverrides);
+    if (parsed && typeof parsed === 'object') pinOverrides = parsed;
+  }
+} catch { /* Storage may be blocked in a private session. */ }
+function savePinOverrides() {
+  try {
+    localStorage.setItem(pinOverrideKey, JSON.stringify(pinOverrides));
+  } catch { /* Storage may be blocked. */ }
+}
+function resolvedDevices(list = data?.devices || []) {
+  if (!list.length || data?.provider === 'mijia') return list;
+  return list.map((d) => {
+    const ov = pinOverrides[d.id];
+    if (!ov) return d;
+    return {
+      ...d,
+      ...(typeof ov.pin === 'boolean' ? { pin: ov.pin } : {}),
+      ...(ov.anchor !== undefined ? { anchor: ov.anchor } : {}),
+    };
+  });
+}
 const initialView = new URLSearchParams(location.search).get('view');
 const isOrbitView = mode => mode === 'iso' || mode === 'exploded';
 let data = null,
@@ -71,16 +112,17 @@ function autoTurnEnabled() {
 const turntable = createTurntable({
   readAngle: () => viewer.azimuth(),
   setAngle: angle => viewer.rotateTo(angle),
-  available: () => viewer && isOrbitView(view) && !renovation?.active && !document.hidden && !pointersDown.size && !$('workspace').hasAttribute('data-monitor-overlay') &&
-    !$('details').open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
+  available: () => viewer && isOrbitView(view) && !renovation?.active && !anchorPickState && !document.hidden && !pointersDown.size && !$('workspace').hasAttribute('data-monitor-overlay') &&
+    !$('details').open && !$('mijia-settings').open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
   automatic: autoTurnEnabled,
   reducedMotion: () => reducedMotion.matches,
 });
-function refreshTurnControl() {
+function refreshTurnControl(immediate = false) {
   $('auto-turn').setAttribute('aria-pressed', String(autoTurnEnabled()));
-  turntable.activity();
+  if (immediate && autoTurnEnabled()) turntable.start();
+  else turntable.activity();
 }
-reducedMotion.addEventListener('change', refreshTurnControl);
+reducedMotion.addEventListener('change', () => refreshTurnControl());
 
 function rememberAppearance(key, value) {
   const url = new URL(location.href);
@@ -94,6 +136,14 @@ function rememberAppearance(key, value) {
 hydrateIcons();
 const monitor = createMonitor(() => turntable.activity());
 const outdoor = createOutdoor(sky => viewer?.setWeather(sky), () => turntable.activity());
+const mijiaSettings = createMijiaSettings({
+  rooms,
+  icon,
+  onSaved: () => sync(true),
+  onNotice: notice,
+  onActivity: () => turntable.activity(),
+  onPickAnchor: startAnchorPick,
+});
 for (const room of rooms) {
   $('room-select').add(new Option(room.name, room.id));
   const shortcut = document.createElement('button');
@@ -135,9 +185,28 @@ function stateText(d) {
         heat_cool: '自动模式',
       }[d.state] || '已开启'
     );
+  if (d.kind === 'humidifier') {
+    if (!d.on) return '已关闭';
+    const base = d.modeLabel || d.modes?.find((m) => m.value === d.mode)?.label || '已开启';
+    return d.waterShortage === true ? base + ' · 缺水' : base;
+  }
+  if (d.on == null && (d.kind === 'speaker' || d.kind === 'router')) return d.online ? '在线' : '离线或未知';
   return d.on ? '已开启' : '已关闭';
 }
 function statusDetail(d) {
+  if (d.kind === 'humidifier' && d.online) {
+    const parts = [stateText(d)];
+    if (d.on && d.value != null && d.cap.includes('level')) parts.push('目标 ' + d.value + (d.unit || '%'));
+    if (d.humidity != null) parts.push('当前 ' + d.humidity + '%');
+    return parts.join(' · ');
+  }
+  if ((d.kind === 'router' || d.kind === 'speaker') && d.online && d.metrics?.length) {
+    const extra = d.metrics
+      .slice(0, 2)
+      .map((m) => m.label + ' ' + m.value + (m.unit || ''))
+      .join(' · ');
+    return extra ? stateText(d) + ' · ' + extra : stateText(d);
+  }
   const show =
     d.online &&
     d.value != null &&
@@ -146,7 +215,13 @@ function statusDetail(d) {
 }
 function selectRoom(id) {
   if (!getRoom(id)) return;
-  if (id !== activeRoom) $('room-devices').scrollTop = 0;
+  if (id !== activeRoom) {
+    $('room-devices').scrollTop = 0;
+    if (focusedDeviceId && data?.devices?.find((d) => d.id === focusedDeviceId)?.room !== id) {
+      focusedDeviceId = null;
+      viewer?.setFocusedDevice(null);
+    }
+  }
   activeRoom = id;
   $('room-select').value = id;
   for (const button of $('room-shortcuts').children) {
@@ -186,7 +261,7 @@ function setView(mode) {
   $('focus-room').disabled = !viewer;
   $('workspace').classList.toggle('flat', flat);
   $('spread-control').hidden = mode !== 'exploded' || !viewer;
-  for (const el of document.querySelectorAll('.camera-tools button:not(#clean-enter)')) el.disabled = flat || !viewer;
+  for (const el of document.querySelectorAll('.camera-tools button:not(#clean-enter, #fullscreen-toggle)')) el.disabled = flat || !viewer;
   $('turntable-controls').hidden = !isOrbitView(mode) || !viewer;
   const touch = matchMedia('(pointer: coarse)').matches;
   const gesture = touch ? '单指旋转 · 双指平移和缩放' : '左键旋转 · 右键平移 · 滚轮缩放';
@@ -208,12 +283,14 @@ function fallback() {
 }
 async function initViewer() {
   try {
-    viewer = await createViewer($('canvas-mount'), $('labels'), $('model-frame'), openRoom, focusDevice, fallback);
+    viewer = await createViewer($('canvas-mount'), $('labels'), $('model-frame'), openRoom, focusDevice, fallback, notice);
     viewer.setWeather(outdoor.sky());
     $('model-status').hidden = true;
     showAppearance();
     viewer.select(activeRoom);
-    viewer.update(data?.devices || []);
+    viewer.setPins(pins);
+    viewer.setFocusedDevice(focusedDeviceId);
+    viewer.update(resolvedDevices());
     setView(view);
     renovation?.viewerChanged();
   } catch (error) {
@@ -253,14 +330,123 @@ function closeRenovation() {
   turntable.activity();
 }
 function focusDevice(id) {
-  const device = data?.devices.find((item) => item.id === id);
+  const list = resolvedDevices();
+  const device = list.find((item) => item.id === id);
   if (!device) return;
+  focusedDeviceId = id;
+  expandedDevices.add(id);
+  if (device.did) {
+    for (const sib of list) {
+      if (sib.did === device.did) expandedDevices.add(sib.id);
+    }
+  }
   openRoom(device.room);
+  viewer?.setFocusedDevice(id);
   const card = $('room-devices').querySelector('[data-slot="' + id + '"]');
   if (!card) return;
   card.tabIndex = -1;
   card.focus({ preventScroll: true });
-  card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  card.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
+
+function setAnchorHeightPreset(mode) {
+  for (const btn of $('anchor-picker').querySelectorAll('[data-anchor-height]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.anchorHeight === mode));
+  }
+}
+
+function startAnchorPick(opts) {
+  if (!viewer) {
+    notice('当前为平面视图，无法设置 3D 锚点');
+    opts?.onCancel?.();
+    return;
+  }
+  if (anchorPickState) stopAnchorPick(true);
+  if (view === 'plan' || view === 'source') setView('iso');
+  if (clean) setClean(false);
+  setDirectory(false);
+  setTools(false);
+  anchorPickState = { ...opts, heightMode: 'auto' };
+  $('anchor-picker-label').textContent = '点击沙盘为「' + (opts.name || '设备') + '」设定锚点（可旋转视角）';
+  setAnchorHeightPreset('auto');
+  $('anchor-picker').hidden = false;
+  viewer.beginAnchorPick({
+    initialAnchor: opts.anchor || null,
+    heightMode: 'auto',
+    onPick(coords) {
+      const done = anchorPickState?.onDone;
+      anchorPickState = null;
+      $('anchor-picker').hidden = true;
+      done?.(coords);
+    },
+    onCancel() {
+      const cancel = anchorPickState?.onCancel;
+      anchorPickState = null;
+      $('anchor-picker').hidden = true;
+      cancel?.();
+    },
+  });
+  turntable.activity(true);
+}
+
+function stopAnchorPick(notify = true) {
+  if (!anchorPickState) return;
+  const active = anchorPickState;
+  anchorPickState = null;
+  $('anchor-picker').hidden = true;
+  viewer?.cancelAnchorPick(false);
+  if (notify) active.onCancel?.();
+  turntable.activity();
+}
+
+async function persistDeviceAnchor(deviceId, anchor) {
+  const target = resolvedDevices().find((d) => d.id === deviceId);
+  const label = target?.name || '设备';
+  if (data?.provider === 'mijia') {
+    try {
+      const res = await fetch('/api/mijia/pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Home-Panel': '1' },
+        body: JSON.stringify({ id: deviceId, ...(anchor ? { pin: true } : {}), anchor }),
+      });
+      if (res.status === 401) {
+        location.reload();
+        return;
+      }
+      const body = await res.json();
+      if (!res.ok) throw Error(body.error || '保存沙盘锚点失败');
+      if (anchor && !pins) {
+        pins = true;
+        pinsUserTouched = true;
+        $('hotspots-button').setAttribute('aria-pressed', 'true');
+        viewer?.setPins(true);
+      }
+      await sync(true);
+      notice(anchor ? `已保存「${label}」3D 锚点` : `已恢复「${label}」默认锚点`);
+    } catch (err) {
+      notice(err.message || '保存沙盘锚点失败');
+    }
+    return;
+  }
+  const prev = pinOverrides[deviceId] || {};
+  if (anchor) {
+    pinOverrides[deviceId] = { ...prev, pin: true, anchor };
+  } else {
+    const next = { ...prev };
+    delete next.anchor;
+    if (Object.keys(next).length) pinOverrides[deviceId] = next;
+    else delete pinOverrides[deviceId];
+  }
+  savePinOverrides();
+  if (anchor && !pins) {
+    pins = true;
+    pinsUserTouched = true;
+    $('hotspots-button').setAttribute('aria-pressed', 'true');
+    viewer?.setPins(true);
+  }
+  renderRoom();
+  viewer?.update(resolvedDevices());
+  notice(anchor ? `已保存「${label}」3D 锚点` : `已恢复「${label}」默认锚点`);
 }
 function setPanel(id, focus = false) {
   const previous = activePanel;
@@ -324,6 +510,58 @@ function setClean(on) {
   const target = on ? 'clean-exit' : $('tools-toggle').getClientRects().length ? 'tools-toggle' : 'clean-enter';
   $(target).focus({ preventScroll: true });
 }
+function isNativeFullscreen() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+function isFullscreenActive() {
+  return isNativeFullscreen() || document.documentElement.classList.contains('pseudo-fullscreen');
+}
+function syncFullscreen() {
+  const btn = $('fullscreen-toggle');
+  if (!btn) return;
+  const active = isFullscreenActive();
+  btn.setAttribute('aria-pressed', String(active));
+  btn.setAttribute('aria-label', active ? '退出全屏' : '全屏模式');
+  btn.title = active ? '退出全屏' : '全屏模式';
+  const ic = btn.querySelector('i[data-icon]');
+  if (ic) {
+    ic.dataset.icon = active ? 'fullscreenExit' : 'fullscreen';
+    ic.innerHTML = icon(ic.dataset.icon);
+  }
+}
+async function toggleFullscreen() {
+  const root = document.documentElement;
+  if (isFullscreenActive()) {
+    if (isNativeFullscreen()) {
+      try {
+        await (document.exitFullscreen?.() || document.webkitExitFullscreen?.());
+      } catch { /* Keep syncing state. */ }
+    }
+    if (root.classList.contains('pseudo-fullscreen')) {
+      root.classList.remove('pseudo-fullscreen');
+      setClean(false);
+    }
+    syncFullscreen();
+    return;
+  }
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  const canNative = document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? Boolean(request);
+  if (canNative && request) {
+    try {
+      await request.call(root);
+      syncFullscreen();
+      return;
+    } catch {
+      /* Fallback to pseudo-fullscreen when browser denies native fullscreen. */
+    }
+  }
+  root.classList.add('pseudo-fullscreen');
+  setClean(true);
+  syncFullscreen();
+  notice('已进入全屏净览模式（按 Esc 退出）');
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+document.addEventListener('webkitfullscreenchange', syncFullscreen);
 
 function commandButton(d, action, label, content, extra = '') {
   const disabled = busy || networkFailed || !d.online || !d.cap.includes(action);
@@ -342,7 +580,128 @@ function commandButton(d, action, label, content, extra = '') {
     '</button>'
   );
 }
-function deviceCard(d) {
+function renderControlItem(d, ctrl) {
+  const ctrlDisabled = busy || networkFailed || !d.online || (ctrl.requiresOn && !d.on);
+  if (ctrl.type === 'bool') {
+    const active = !!ctrl.value;
+    return (
+      '<div class="prop-row"><span>' +
+      esc(ctrl.label) +
+      '</span><button type="button" class="prop-toggle" data-device="' +
+      esc(d.id) +
+      '" data-action="set_prop" data-prop="' +
+      esc(ctrl.id) +
+      '" data-prop-type="bool" data-value="' +
+      (!active) +
+      '" aria-pressed="' +
+      active +
+      '" aria-label="' +
+      esc(d.name + ctrl.label) +
+      '"' +
+      (ctrlDisabled ? ' disabled' : '') +
+      '>' +
+      (active ? '已开' : '已关') +
+      '</button></div>'
+    );
+  }
+  if (ctrl.type === 'enum') {
+    const pills = (ctrl.options || [])
+      .map(
+        (opt) =>
+          '<button type="button" data-device="' +
+          esc(d.id) +
+          '" data-action="set_prop" data-prop="' +
+          esc(ctrl.id) +
+          '" data-prop-type="enum" data-value="' +
+          esc(opt.value) +
+          '"' +
+          (ctrl.readable === false ? ' data-write-only="1"' : '') +
+          ' aria-pressed="' +
+          (ctrl.readable !== false && ctrl.value === opt.value) +
+          '" aria-label="' +
+          esc(d.name + ctrl.label + opt.label) +
+          '"' +
+          (ctrlDisabled ? ' disabled' : '') +
+          '>' +
+          esc(opt.label) +
+          '</button>',
+      )
+      .join('');
+    return '<div class="prop-row enum"><span>' + esc(ctrl.label) + '</span><div class="prop-pills">' + pills + '</div></div>';
+  }
+  if (ctrl.type === 'range') {
+    const cid = 'prop-' + d.id + '-' + ctrl.id;
+    const known = Number.isFinite(ctrl.value),
+      val = known ? ctrl.value : ctrl.min;
+    const unit = ctrl.unit || '';
+    const amount = ((val - ctrl.min) * 100) / (ctrl.max - ctrl.min);
+    return (
+      '<div class="prop-range"><div class="range-row"><label for="' +
+      esc(cid) +
+      '">' +
+      esc(ctrl.label) +
+      '</label><output for="' +
+      esc(cid) +
+      '">' +
+      (known ? esc(val + unit) : '—') +
+      '</output></div><input id="' +
+      esc(cid) +
+      '" type="range" min="' +
+      ctrl.min +
+      '" max="' +
+      ctrl.max +
+      '" step="' +
+      ctrl.step +
+      '" value="' +
+      val +
+      '" data-device="' +
+      esc(d.id) +
+      '" data-prop="' +
+      esc(ctrl.id) +
+      '" data-unit="' +
+      esc(unit) +
+      '" aria-label="' +
+      esc(d.name + ctrl.label) +
+      '" style="--amount:' +
+      amount +
+      '%"' +
+      (ctrlDisabled ? ' disabled' : '') +
+      '></div>'
+    );
+  }
+  return '';
+}
+function renderDeviceExtras(d) {
+  const parts = [];
+  if (d.online && d.metrics?.length) {
+    parts.push(
+      '<div class="device-meta">' +
+        d.metrics.map((m) => '<span>' + esc(m.label + ' ' + m.value + (m.unit || '')) + '</span>').join('') +
+        '</div>',
+    );
+  }
+  if (d.controls?.length) {
+    const html = d.controls.map((c) => renderControlItem(d, c)).join('');
+    if (d.controls.length <= 4) {
+      parts.push('<div class="device-extras">' + html + '</div>');
+    } else {
+      const open = expandedDevices.has(d.id);
+      parts.push(
+        '<details class="device-more" data-more-key="' +
+          esc(d.id) +
+          '"' +
+          (open ? ' open' : '') +
+          '><summary>更多设置（' +
+          d.controls.length +
+          ' 项）</summary><div class="device-more-body">' +
+          html +
+          '</div></details>',
+      );
+    }
+  }
+  return parts.join('');
+}
+function deviceCard(d, { grouped = false, groupName = '' } = {}) {
   let head = '',
     control = '';
   if (d.cap.includes('on') || d.cap.includes('off')) {
@@ -359,6 +718,7 @@ function deviceCard(d) {
       id = 'level-' + d.id;
     const known = typeof d.value === 'number',
       value = known ? d.value : d.min;
+    const unit = esc(d.unit || '%');
     control =
       '<div class="range-row"><label for="' +
       id +
@@ -367,7 +727,7 @@ function deviceCard(d) {
       '</label><output for="' +
       id +
       '">' +
-      (known ? value + '%' : '—') +
+      (known ? value + unit : '—') +
       '</output></div>' +
       '<input id="' +
       id +
@@ -381,6 +741,8 @@ function deviceCard(d) {
       value +
       '" data-device="' +
       d.id +
+      '" data-unit="' +
+      unit +
       '" aria-label="' +
       esc(d.name + text) +
       '" style="--amount:' +
@@ -442,35 +804,202 @@ function deviceCard(d) {
         '> ' +
         unit +
         '</label>';
+  } else if (d.kind === 'humidifier') {
+    const parts = [];
+    if (d.cap.includes('mode') && d.modes?.length) {
+      const modeDisabled = busy || networkFailed || !d.online || !d.on;
+      const pills = d.modes
+        .map(
+          (opt) =>
+            '<button type="button" data-device="' +
+            d.id +
+            '" data-action="mode" data-value="' +
+            opt.value +
+            '" aria-pressed="' +
+            (d.mode === opt.value) +
+            '" aria-label="' +
+            esc(d.name + '风量' + opt.label) +
+            '"' +
+            (modeDisabled ? ' disabled' : '') +
+            '>' +
+            esc(opt.label) +
+            '</button>',
+        )
+        .join('');
+      parts.push('<div class="mode-row"><span>风量</span><div class="mode-pills">' + pills + '</div></div>');
+    }
+    if (d.cap.includes('level')) {
+      const id = 'level-' + d.id;
+      const known = Number.isFinite(d.value),
+        value = known ? d.value : d.min;
+      const unit = esc(d.unit || '%');
+      parts.push(
+        '<div class="range-row"><label for="' +
+          id +
+          '">目标湿度</label><output for="' +
+          id +
+          '">' +
+          (known ? value + unit : '—') +
+          '</output></div>' +
+          '<input id="' +
+          id +
+          '" type="range" min="' +
+          d.min +
+          '" max="' +
+          d.max +
+          '" step="' +
+          d.step +
+          '" value="' +
+          value +
+          '" data-device="' +
+          d.id +
+          '" data-unit="' +
+          unit +
+          '" aria-label="' +
+          esc(d.name + '目标湿度') +
+          '" style="--amount:' +
+          ((value - d.min) * 100) / (d.max - d.min) +
+          '%" ' +
+          (busy || networkFailed || !d.online || !d.on ? 'disabled' : '') +
+          '>',
+      );
+    }
+    const auxButtons = [];
+    if (d.cap.includes('indicator_on')) {
+      auxButtons.push(
+        commandButton(
+          d,
+          d.indicator ? 'indicator_off' : 'indicator_on',
+          d.name + '指示灯',
+          '指示灯',
+          'type="button" aria-pressed="' + !!d.indicator + '" ',
+        ),
+      );
+    }
+    if (d.cap.includes('alarm_on')) {
+      auxButtons.push(
+        commandButton(
+          d,
+          d.alarm ? 'alarm_off' : 'alarm_on',
+          d.name + '提示音',
+          '提示音',
+          'type="button" aria-pressed="' + !!d.alarm + '" ',
+        ),
+      );
+    }
+    if (auxButtons.length) {
+      parts.push('<div class="aux-row"><span>附加</span><div class="aux-pills">' + auxButtons.join('') + '</div></div>');
+    }
+    if (d.online) {
+      const meta = [];
+      if (d.waterShortage === true) meta.push('<span class="meta-warn">缺水提醒</span>');
+      if (Number.isFinite(d.humidity)) meta.push('<span>湿度 ' + d.humidity + '%</span>');
+      if (Number.isFinite(d.temperature)) meta.push('<span>温度 ' + d.temperature + '°C</span>');
+      if (Number.isFinite(d.waterLevel)) meta.push('<span>水位 ' + d.waterLevel + '%</span>');
+      if (Number.isFinite(d.filterLife)) meta.push('<span>滤芯 ' + d.filterLife + '%</span>');
+      if (meta.length) parts.push('<div class="device-meta">' + meta.join('') + '</div>');
+    }
+    control = parts.join('');
   }
+  const extraHtml = renderDeviceExtras(d);
+  const hasCustomAnchor = Array.isArray(d.anchor) && d.anchor.length === 3;
+  const anchorButton = d.bound
+    ? '<button type="button" class="device-anchor-btn' +
+      (hasCustomAnchor ? ' has-anchor' : '') +
+      '" data-place-anchor="' +
+      esc(d.id) +
+      '" title="' +
+      (hasCustomAnchor ? '已设置自定义 3D 锚点，点击修改' : '在 3D 沙盘设置标签锚点') +
+      '" aria-label="设置' +
+      esc(d.name) +
+      '沙盘锚点">' +
+      icon('pin') +
+      '</button>'
+    : '';
+  let titleText = d.name;
+  if (grouped && groupName && titleText.startsWith(groupName + ' · ')) {
+    titleText = titleText.slice(groupName.length + 3);
+  }
+  const focusedCls = d.id === focusedDeviceId ? ' is-focused' : '';
   return (
-    '<article class="device" data-slot="' +
+    '<article class="device' +
+    focusedCls +
+    '" data-slot="' +
     d.id +
     '"><div class="device-top"><span class="device-icon ' +
     d.kind +
     '">' +
     icon(d.kind) +
     '</span><div class="device-title"><strong>' +
-    esc(d.name) +
+    esc(titleText) +
     '</strong><small>' +
     esc(stateText(d)) +
     '</small></div>' +
+    anchorButton +
     head +
     '</div>' +
     control +
+    extraHtml +
     '</article>'
   );
+}
+function renderRoomDevicesHtml(devices) {
+  if (!devices.length) {
+    if (data.provider !== 'mijia') return '';
+    return (
+      '<div class="room-empty"><p>当前房间尚未映射米家设备。</p><button type="button" class="secondary" data-open-mijia-settings>' +
+      icon('settings') +
+      '配置米家设备映射</button></div>'
+    );
+  }
+  const groups = [];
+  const byDid = new Map();
+  for (const d of devices) {
+    const gk = d.did || d.id;
+    let g = byDid.get(gk);
+    if (!g) {
+      g = { key: gk, items: [] };
+      byDid.set(gk, g);
+      groups.push(g);
+    }
+    g.items.push(d);
+  }
+  return groups
+    .map((g) => {
+      g.items.sort((a, b) => (a.kind === 'sensor' ? 1 : 0) - (b.kind === 'sensor' ? 1 : 0));
+      const lead = g.items[0];
+      const groupName = lead.deviceName || String(lead.name || '').split(' · ')[0] || lead.name;
+      if (g.items.length === 1) return deviceCard(lead);
+      const groupFocused = g.items.some((d) => d.id === focusedDeviceId);
+      return (
+        '<section class="device-group' +
+        (groupFocused ? ' is-focused' : '') +
+        '" data-did="' +
+        esc(g.key) +
+        '"><header class="device-group-head"><strong>' +
+        esc(groupName) +
+        '</strong><span>' +
+        g.items.length +
+        ' 项</span></header>' +
+        g.items.map((d) => deviceCard(d, { grouped: true, groupName })).join('') +
+        '</section>'
+      );
+    })
+    .join('');
 }
 function renderRoom() {
   const room = getRoom(activeRoom);
   $('room-name').textContent = room.name;
   $('room-symbol').innerHTML = icon(room.icon);
   if (!data) return;
-  const devices = data.devices.filter((d) => d.room === activeRoom);
+  const devices = resolvedDevices().filter((d) => d.room === activeRoom && (data.provider !== 'mijia' || d.bound));
+  const physicalCount = new Set(devices.map((d) => d.did || d.id)).size;
   $('room-meta').textContent =
-    data.mode === 'live'
-      ? devices.filter((d) => d.bound).length + ' 台已绑定'
-      : '共 ' + devices.length + ' 台设备';
+    data.provider === 'mijia'
+      ? (physicalCount < devices.length ? `${physicalCount} 台（${devices.length} 项）` : `${devices.length} 台已映射`)
+      : data.mode === 'live'
+        ? devices.filter((d) => d.bound).length + ' 台已绑定'
+        : '共 ' + devices.length + ' 台设备';
   const focus = document.activeElement;
   const keep = focus?.closest('#room-devices')
     ? {
@@ -481,7 +1010,7 @@ function renderRoom() {
         label: focus.getAttribute('aria-label'),
       }
     : null;
-  $('room-devices').innerHTML = devices.map(deviceCard).join('');
+  $('room-devices').innerHTML = renderRoomDevicesHtml(devices);
   if (keep) {
     const next = [...$('room-devices').querySelectorAll('input,button')].find(
       (el) =>
@@ -515,11 +1044,21 @@ function renderScenes() {
 function renderInventory() {
   const query = $('filter-query').value.trim().toLowerCase(),
     room = $('filter-room').value;
-  const devices = (data?.devices || []).filter(
-    (d) =>
-      (!room || d.room === room) &&
-      [d.name, getRoom(d.room).name, types[d.kind]].some((s) => s.toLowerCase().includes(query)),
-  );
+  const devices = (data?.devices || [])
+    .filter(
+      (d) =>
+        (data?.provider !== 'mijia' || d.bound) &&
+        (!room || d.room === room) &&
+        [d.name, d.deviceName || '', getRoom(d.room).name, types[d.kind] || ''].some((s) =>
+          s.toLowerCase().includes(query),
+        ),
+    )
+    .sort((a, b) => {
+      const ka = a.did || a.id;
+      const kb = b.did || b.id;
+      if (ka === kb) return (a.kind === 'sensor' ? 1 : 0) - (b.kind === 'sensor' ? 1 : 0);
+      return 0;
+    });
   $('filter-count').textContent = devices.length + ' 项';
   $('empty-list').hidden = devices.length > 0;
   $('inventory-rows').innerHTML = devices
@@ -550,10 +1089,13 @@ function showConnection() {
   sceneId = '';
   $('dialog-title').textContent = '家庭连接';
   const live = data?.mode === 'live';
+  const mijia = live && data?.provider === 'mijia';
   $('dialog-body').innerHTML = !data
     ? '<p>尚未取得家庭数据，请稍后再同步。</p>'
     : live
-      ? '<p>当前使用 Home Assistant 接入的小米家庭。已绑定 ' +
+      ? '<p>当前使用' +
+        (mijia ? '米家直连' : ' Home Assistant ') +
+        '接入的小米家庭。已绑定 ' +
         data.devices.filter((d) => d.bound).length +
         ' 台设备，当前在线 ' +
         data.devices.filter((d) => d.online).length +
@@ -565,17 +1107,48 @@ function showConnection() {
     p.textContent = data?.error || '控制台连接中断';
     $('dialog-body').append(p);
   }
-  $('dialog-actions').innerHTML = '<button class="primary" data-dialog-action="refresh">同步状态</button>';
+  $('dialog-actions').innerHTML =
+    (data?.auth_required ? '<button class="secondary" data-dialog-action="logout">锁定退出</button>' : '') +
+    (mijia ? '<button class="secondary" data-dialog-action="mijia-settings">' + icon('settings') + '设备映射设置</button>' : '') +
+    '<button class="primary" data-dialog-action="refresh">同步状态</button>';
   if (!$('details').open) $('details').showModal();
 }
 function actionText(d, action, value) {
-  if (action === 'level')
-    return (
-      (d.kind === 'light' ? '亮度 ' : d.kind === 'cover' ? '打开比例 ' : '设定温度 ') +
-      value +
-      (d.unit || (d.kind === 'climate' ? '' : '%'))
-    );
-  return { on: '开启', off: '关闭', open: '打开', close: '合拢' }[action];
+  if (action === 'mode') {
+    const label = d.modes?.find((m) => m.value === value)?.label ?? value;
+    return '风量 ' + label;
+  }
+  if (action === 'set_prop' && value && typeof value === 'object') {
+    const ctrl = d.controls?.find((c) => c.id === value.prop);
+    const label = ctrl?.label || value.prop || '设置';
+    if (ctrl?.type === 'bool') return label + (value.value ? ' 开启' : ' 关闭');
+    if (ctrl?.type === 'enum') {
+      const opt = ctrl.options?.find((o) => o.value === value.value);
+      return label + ' ' + (opt ? opt.label : value.value);
+    }
+    return label + ' ' + value.value + (ctrl?.unit || '');
+  }
+  if (action === 'level') {
+    const label =
+      d.kind === 'light'
+        ? '亮度 '
+        : d.kind === 'cover'
+          ? '打开比例 '
+          : d.kind === 'humidifier'
+            ? '目标湿度 '
+            : '设定温度 ';
+    return label + value + (d.unit || (d.kind === 'climate' ? '' : '%'));
+  }
+  return {
+    on: '开启',
+    off: '关闭',
+    open: '打开',
+    close: '合拢',
+    indicator_on: '开启指示灯',
+    indicator_off: '关闭指示灯',
+    alarm_on: '开启提示音',
+    alarm_off: '关闭提示音',
+  }[action];
 }
 function renderSceneDialog() {
   const s = data.scenes.find((s) => s.id === sceneId);
@@ -631,6 +1204,7 @@ function renderSceneDialog() {
 }
 function paintConnectivity() {
   const ok = !networkFailed && !!data?.connected;
+  $('room-settings').hidden = $('inventory-settings').hidden = data?.provider !== 'mijia';
   $('connection').classList.toggle('disconnected', !ok);
   $('connection').dataset.mode = data?.mode || '';
   $('mode-name').textContent = networkFailed
@@ -654,6 +1228,10 @@ async function sync(force = false) {
   try {
     const start = performance.now();
     const res = await fetch('/api/home', { cache: 'no-store' });
+    if (res.status === 401) {
+      location.reload();
+      return;
+    }
     if (!res.ok) throw Error();
     const next = await res.json();
     if (seq !== epoch) return;
@@ -663,15 +1241,20 @@ async function sync(force = false) {
     networkFailed = false;
     monitor.receive(next, performance.now() - start);
     if (first) renderScenes();
+    if (data.provider === 'mijia' && !pinsUserTouched && !pins && data.devices.some((d) => d.bound && d.pin)) {
+      pins = true;
+      $('hotspots-button').setAttribute('aria-pressed', 'true');
+      viewer?.setPins(true);
+    }
     if (changed || force) {
       $('metric-device-label').textContent = data.mode === 'live' ? '已绑定' : '设备';
       $('metric-devices').textContent = data.devices.filter((d) => d.bound).length;
       $('metric-on').textContent = data.connected
         ? data.devices.filter((d) => d.online && d.on === true && d.kind !== 'cover').length
         : '—';
-      $('metric-on').parentElement.title = '已开启的灯光、空调和插座';
+      $('metric-on').parentElement.title = '已开启的灯光、空调、加湿器和插座';
       renderRoom();
-      viewer?.update(data.devices);
+      viewer?.update(resolvedDevices());
       if (activePanel === 'inventory') renderInventory();
       if (sceneId && $('details').open && !busy) renderSceneDialog();
     }
@@ -702,6 +1285,10 @@ async function dispatch(path, payload) {
       headers: { 'Content-Type': 'application/json', 'X-Home-Panel': '1' },
       body: JSON.stringify(payload),
     });
+    if (res.status === 401) {
+      location.reload();
+      return;
+    }
     const result = await res.json();
     if (!res.ok) throw Error(result.error || '操作失败');
     if (path === 'scene') {
@@ -729,16 +1316,36 @@ $('spread-amount').addEventListener('input', e => {
   $('spread-control').querySelector('output').value = value + '%';
   viewer?.setSeparation(value / 100);
 });
+$('room-devices').addEventListener(
+  'toggle',
+  (e) => {
+    if (!e.target.classList?.contains('device-more')) return;
+    const key = e.target.dataset.moreKey;
+    if (!key) return;
+    if (e.target.open) expandedDevices.add(key);
+    else expandedDevices.delete(key);
+  },
+  true,
+);
 $('room-devices').addEventListener('input', (e) => {
   if (e.target.type !== 'range') return;
   const el = e.target;
   el.style.setProperty('--amount', ((+el.value - el.min) * 100) / (el.max - el.min) + '%');
-  el.closest('.device').querySelector('output').textContent = el.value + '%';
+  const out = el.closest('.device')?.querySelector('output[for="' + el.id + '"]') || el.closest('.device')?.querySelector('output');
+  if (out) out.textContent = el.value + (el.dataset.unit ?? '%');
 });
 $('room-devices').addEventListener('change', (e) => {
   const el = e.target;
   if (!el.matches('input[data-device]') || !el.value || !el.validity.valid) return;
-  dispatch('command', { id: el.dataset.device, action: 'level', value: Number(el.value) });
+  if (el.dataset.prop) {
+    dispatch('command', {
+      id: el.dataset.device,
+      action: 'set_prop',
+      value: { prop: el.dataset.prop, value: Number(el.value) },
+    });
+  } else {
+    dispatch('command', { id: el.dataset.device, action: 'level', value: Number(el.value) });
+  }
 });
 // Watch the whole workspace: hovering a card, holding a touch, or editing a field takes priority.
 const captureInput = { capture: true, passive: true };
@@ -764,7 +1371,9 @@ for (const name of ['keydown', 'keyup']) window.addEventListener(name, e => {
 for (const name of ['focusin', 'focusout']) document.addEventListener(name, e => {
   if (e.target.matches(textEditor)) queueMicrotask(() => turntable.activity());
 });
-new MutationObserver(() => turntable.activity()).observe($('details'), { attributes: true, attributeFilter: ['open'] });
+for (const id of ['details', 'mijia-settings']) {
+  new MutationObserver(() => turntable.activity()).observe($(id), { attributes: true, attributeFilter: ['open'] });
+}
 function resumeAfterBlur() {
   pointersDown.clear();
   turntable.activity();
@@ -785,6 +1394,7 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'tools-toggle') setTools(b.getAttribute('aria-expanded') !== 'true');
   else if (b.id === 'ren-enter') openRenovation();
   else if (b.id === 'clean-enter' || b.id === 'clean-exit') setClean(!clean);
+  else if (b.id === 'fullscreen-toggle') toggleFullscreen();
   else if (b.dataset.view) {
     setView(b.dataset.view);
     const url = new URL(location.href);
@@ -808,19 +1418,71 @@ document.addEventListener('click', (e) => {
     $('room-panel-title').focus({ preventScroll: true });
   } else if (b.dataset.locate) {
     focusDevice(b.dataset.locate);
-  } else if (b.dataset.device)
+  } else if (b.dataset.placeAnchor) {
+    const dev = resolvedDevices().find((item) => item.id === b.dataset.placeAnchor);
+    if (!dev) return;
+    startAnchorPick({
+      id: dev.id,
+      name: dev.name,
+      room: dev.room,
+      kind: dev.kind,
+      anchor: dev.anchor || null,
+      onDone(anchor) {
+        persistDeviceAnchor(dev.id, anchor);
+      },
+    });
+  } else if (b.dataset.anchorHeight && anchorPickState) {
+    anchorPickState.heightMode = b.dataset.anchorHeight;
+    setAnchorHeightPreset(anchorPickState.heightMode);
+    viewer?.setAnchorHeightMode(anchorPickState.heightMode);
+  } else if (b.id === 'anchor-reset' && anchorPickState) {
+    const active = anchorPickState;
+    anchorPickState = null;
+    $('anchor-picker').hidden = true;
+    viewer?.cancelAnchorPick(false);
+    active.onDone?.(null);
+  } else if (b.id === 'anchor-cancel' && anchorPickState) {
+    stopAnchorPick(true);
+  } else if (b.dataset.device) {
+    if (b.dataset.action === 'mode' && b.getAttribute('aria-pressed') === 'true') return;
+    if (b.dataset.action === 'set_prop') {
+      if (b.dataset.propType === 'enum' && b.getAttribute('aria-pressed') === 'true' && !b.dataset.writeOnly) return;
+      let val = null;
+      if (b.dataset.propType === 'bool') val = b.dataset.value === 'true';
+      else if (b.dataset.propType === 'enum') {
+        const raw = b.dataset.value ?? '';
+        val = /^-?\d+$/.test(raw) ? Number(raw) : raw;
+      }
+      dispatch('command', {
+        id: b.dataset.device,
+        action: 'set_prop',
+        value: { prop: b.dataset.prop, value: val },
+      });
+      return;
+    }
     dispatch('command', {
       id: b.dataset.device,
       action: b.dataset.action,
       value: b.hasAttribute('data-value') ? Number(b.dataset.value) : null,
     });
-  else if (b.dataset.scene && !busy) {
+  } else if (b.dataset.scene && !busy) {
     sceneId = b.dataset.scene;
     receipts = null;
     sceneError = '';
     renderSceneDialog();
   } else if (b.dataset.dialogAction === 'close') $('details').close();
-  else if (b.dataset.dialogAction === 'refresh') {
+  else if (b.dataset.dialogAction === 'logout') {
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Home-Panel': '1' },
+      body: '{}',
+    }).finally(() => location.reload());
+  } else if (b.dataset.dialogAction === 'mijia-settings') {
+    $('details').close();
+    mijiaSettings.open($('connection'));
+  } else if (b.id === 'room-settings' || b.id === 'inventory-settings' || b.hasAttribute('data-open-mijia-settings')) {
+    mijiaSettings.open(b);
+  } else if (b.dataset.dialogAction === 'refresh') {
     sync(true).then(() => {
       if ($('details').open && !sceneId) showConnection();
     });
@@ -835,11 +1497,13 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'reset-view') viewer?.reset();
   else if (b.dataset.turn) turntable.step(Number(b.dataset.turn));
   else if (b.id === 'auto-turn') {
-    turnChoice = autoTurnEnabled() ? 'off' : 'on';
+    const next = !autoTurnEnabled();
+    turnChoice = next ? 'on' : 'off';
     try { localStorage.setItem(turnKey, turnChoice); } catch { /* Keep the choice for this visit. */ }
-    refreshTurnControl();
+    refreshTurnControl(next);
   } else if (b.id === 'hotspots-button') {
     pins = !pins;
+    pinsUserTouched = true;
     b.setAttribute('aria-pressed', String(pins));
     viewer?.setPins(pins);
   } else if (b.id === 'height-button') {
@@ -857,8 +1521,16 @@ document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && event.target.type !== 'search') closeRenovation();
     return;
   }
-  if (event.key !== 'Escape' || $('details').open || $('outdoor-card').hasAttribute('data-open')) return;
-  if (clean) setClean(false);
+  if (event.key === 'Escape' && anchorPickState) {
+    stopAnchorPick(true);
+    return;
+  }
+  if (event.key !== 'Escape' || $('details').open || $('mijia-settings').open || $('outdoor-card').hasAttribute('data-open')) return;
+  if (document.documentElement.classList.contains('pseudo-fullscreen')) {
+    document.documentElement.classList.remove('pseudo-fullscreen');
+    setClean(false);
+    syncFullscreen();
+  } else if (clean) setClean(false);
   else if (!$('directory-card').hidden) {
     setDirectory(false);
     $('directory-toggle').focus();

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#191a1e" />
+    <title>聚龙湾 · 入户验证</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/login.css" />
+    <script type="module" src="/login.js"></script>
+  </head>
+  <body>
+    <main class="door-stage" aria-labelledby="door-title">
+      <section class="door-card">
+        <header class="door-brand">
+          <img src="/mark.svg" width="38" height="38" alt="" />
+          <div>
+            <h1 id="door-title">聚龙湾 · A1 家庭控制台</h1>
+            <p class="door-sub">请输入入户密码进入智能家居沙盘</p>
+          </div>
+        </header>
+        <form id="door-form" class="door-form">
+          <label class="door-label" for="door-password">入户密码</label>
+          <div class="door-input-wrap">
+            <input
+              id="door-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="输入入户密码"
+              required
+              autofocus
+            />
+            <button
+              type="button"
+              id="door-eye"
+              class="door-eye"
+              aria-label="显示密码"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+                <circle cx="12" cy="12" r="2.8" />
+              </svg>
+            </button>
+          </div>
+          <p id="door-error" class="door-error" role="alert" hidden></p>
+          <button type="submit" id="door-submit" class="door-submit">验证进入</button>
+        </form>
+        <footer class="door-foot">
+          <span>本地 / 局域网 / Tailscale / 公网统一入口</span>
+          <small>v{{APP_VERSION}}</small>
+        </footer>
+      </section>
+    </main>
+  </body>
+</html>

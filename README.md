@@ -137,16 +137,16 @@ python -m unittest discover -s tests -v
 </details>
 
 <details>
-<summary>现有演示站的内网入口与部署</summary>
+<summary>统一实户服务与内外网 / Tailscale / 公网入口部署</summary>
 
-聚龙湾家中连 Wi-Fi 或有线网络时可走家庭内网，出门使用公网入口。两处共用一套模拟设备，数据保存在 4070 主机的 `local/public-demo.sqlite3`，主机需要开机联网。[家庭内网](http://192.168.31.102:1286/) · [公网演示](https://118.196.107.182:1286/)
+现在统一由 4070 主机端口 `18765` 上的单个 `--mijia` 实户实例同时承载本机、家庭内网、Tailscale 私网与公网入口，并通过 `--auth-file local/panel-auth.json` 强制校验入户密码与签名会话 Cookie。[本机](http://127.0.0.1:18765/) · [家庭内网](http://192.168.31.102:1286/) · [公网入口](https://118.196.107.182:1286/)
 
-家庭网卡将 TCP 1286 转到 `127.0.0.1:18765`。Windows 入站规则 `Julongwan-Demo-LAN-1286` 限定家庭网卡及 `192.168.31.0/24`，`local/lan-demo-origin.txt` 保存内网根地址。公网由火山云 Caddy 经 Tailscale 转发到同一个演示服务，两个入口分别校验 Host 和写请求的 Origin。
+- **入户密码设置与修改**：在项目根目录运行 `py -3 auth.py --set local/panel-auth.json`，密码以加盐 PBKDF2-SHA256 哈希保存，不存明文；同一客户端连续输错 5 次或全局累计 20 次将锁定 5 分钟。
+- **一键部署 / 恢复统一服务**：在管理员 PowerShell 运行 `powershell.exe -ExecutionPolicy RemoteSigned -File .\ops\Install-WindowsUnified.ps1`，将注册唯一常驻计划任务 `Julongwan-Home-Panel`，清理旧的多实例任务，并挂载 `tailscale serve --bg --tcp=18765 tcp://127.0.0.1:18765`。
+- **家庭内网与公网网关**：家庭网卡将 TCP 1286 转发至 `127.0.0.1:18765`；公网由火山云 Caddy（`julong-public.service`）经 Tailscale 转发到同一个服务，各入口均校验 `Host` 与写请求 `Origin`（公网写 Cookie 附加 `Secure`）。
+- **调试完成后适时关闭公网**：到火山云停用 `systemctl disable --now julong-public.service` 即可切断公网，本机、`192.168.31.102:1286` 与 Tailscale 私网入口不受影响。停用全部远程端口可执行 `tailscale serve --tcp=18765 off`，停止本机常驻服务可执行 `Stop-ScheduledTask -TaskName Julongwan-Home-Panel`。
 
-- Windows 计划任务为 `Julongwan-Public-Demo`。恢复演示服务可在管理员 PowerShell 中运行 `powershell.exe -ExecutionPolicy RemoteSigned -File .\ops\public\Install-WindowsDemo.ps1`。
-- 云端服务为 `julong-public.service`。暂停公网访问用 `systemctl disable --now julong-public.service`，恢复用 `systemctl enable --now julong-public.service`。仅停用本项目的 Tailscale 转发可执行 `tailscale serve --tcp=18765 off`。
-
-仓库收录了网关配置、系统服务和证书续期钩子。[部署文件](ops/public/)
+仓库保留了统一安装脚本及公网网关模板。[统一部署脚本](ops/Install-WindowsUnified.ps1) · [网关配置参考](ops/public/)
 
 </details>
 

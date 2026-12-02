@@ -82,11 +82,11 @@ export function createRoomLighting() {
 
   function update(devices) {
     for (let i = 0; i < rooms.length; i++) {
-      const device = devices.find(d => d.room === rooms[i].id && d.kind === 'light');
-      lamps[i].w = device?.bound && device.online && device.on === true
-        ? T.MathUtils.clamp((device.value ?? 100) / 100, 0, 1) : 0;
+      const lights = devices.filter(d => d.room === rooms[i].id && d.kind === 'light' && d.bound && d.online && d.on === true);
+      lamps[i].w = lights.reduce((best, d) => Math.max(best, T.MathUtils.clamp((d.value ?? 100) / 100, 0, 1)), 0);
     }
-    const curtain = devices.find(d => d.id === 'living_curtain');
+    const curtain = devices.find(d => d.id === 'living_curtain')
+      || devices.find(d => d.room === 'living' && d.kind === 'cover' && d.bound);
     const openness = curtain?.bound && curtain.online && Number.isFinite(curtain.value) ? curtain.value / 100 : 0;
     spill.value = lamps[indices.living].w * T.MathUtils.clamp(openness, 0, 1);
   }

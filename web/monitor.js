@@ -63,7 +63,7 @@ function plot(net, rtts, lastRtt) {
   $('panel-rtt').textContent = lastRtt == null ? '—' : lastRtt + ' ms';
 }
 
-function resources(net, devices, connected) {
+function resources(net, devices, connected, provider) {
   const c = net.clients;
   for (const key of ['total', 'wifi', 'wired', 'other']) $('clients-' + key).textContent = value(c[key]);
   let end = 0;
@@ -95,7 +95,8 @@ function resources(net, devices, connected) {
   $('nas-meters').replaceChildren(meters);
   const bound = devices.filter(d=>d.bound);
   $('fleet-count').textContent = (connected ? bound.filter(d=>d.online).length : '—') + ' / ' + bound.length;
-  $('fleet-strip').replaceChildren(...devices.map(d => {
+  const strip = provider === 'mijia' && bound.length ? bound : devices;
+  $('fleet-strip').replaceChildren(...strip.map(d => {
     const bit = document.createElement('i');
     bit.dataset.state = !d.bound || !connected ? 'unknown' : d.online ? 'online' : 'offline';
     bit.title = d.name + ' · ' + ({ unknown:'未知', online:'在线', offline:'离线' })[bit.dataset.state];
@@ -161,7 +162,7 @@ export function createMonitor(activity) {
   function show() {
     if (!current?.monitor) return;
     const net = current.monitor;
-    $('monitor-source').textContent = net.source === 'demo' ? '演示数据' : net.configured ? '实户 · HA' : '实户 · 未配置';
+    $('monitor-source').textContent = net.source === 'demo' ? '演示数据' : net.configured ? '实户 · HA' : current.provider === 'mijia' ? '实户 · 米家直连' : '实户 · 未配置';
     $('monitor-stamp').textContent = timeOf(net.time);
     $('monitor-stamp').dateTime = new Date(net.time * 1000).toISOString();
     const status = lost || !current.connected ? 'stale' : net.wan;
@@ -170,7 +171,7 @@ export function createMonitor(activity) {
     $('wan-state').textContent = 'WAN · ' + ({ online:'已连接', offline:'已断开', unbound:'未绑定', unknown:'待采样', stale:'同步中断' })[status];
     $('net-down').textContent = rate(net.download); $('net-up').textContent = rate(net.upload);
     plot(net, rtts, lost ? null : rtts.at(-1)?.[1]);
-    if (open) { resources(net, current.devices, current.connected && !lost); drawLog(); }
+    if (open) { resources(net, current.devices, current.connected && !lost, current.provider); drawLog(); }
   }
   function layout(focus = false) {
     open = wide.matches ? wideOpen : smallOpen;

@@ -143,8 +143,12 @@ def animated(browser, origin):
     assert gap() > partial + 15
     initial = pose(page)
     advance(7500)
-    advance(1700)
-    check_angle(initial, pose(page), 45)
+    page.clock.run_for(1500)
+    turned = pose(page)
+    delta = (turned[0] - initial[0] + 180) % 360 - 180
+    assert 6.0 <= delta <= 12.0, (initial, turned, delta)
+    for x, y in zip(initial[1:3], turned[1:3]):
+        assert math.isclose(x, y, rel_tol=0.0001), (initial, turned)
     # Reverse the animation twice before it settles; the initial assembled camera survives.
     choose("iso")
     advance(280)

@@ -135,10 +135,48 @@ def validate(d, action, value):
             raise ControlError("设定值与设备步长不符")
         if d["kind"] == "climate" and not d["on"]:
             raise ControlError("请先开启空调")
+        if d["kind"] == "humidifier" and not d["on"]:
+            raise ControlError("请先开启加湿器")
+    elif action == "mode":
+        if isinstance(value, bool) or not isinstance(value, int) or not any(
+            opt["value"] == value for opt in (d.get("modes") or [])
+        ):
+            raise ControlError("设备不支持该档位或模式")
+        if not d["on"]:
+            raise ControlError("请先开启设备")
+    elif action == "set_prop":
+        if not isinstance(value, dict) or not isinstance(value.get("prop"), str):
+            raise ControlError("缺少设置项标识")
+        prop_id = value["prop"]
+        ctrl = next((c for c in (d.get("controls") or []) if c.get("id") == prop_id), None)
+        if not ctrl:
+            raise ControlError(f"设备不支持设置项: {prop_id}")
+        if ctrl.get("requiresOn") and not d.get("on"):
+            raise ControlError("请先开启设备")
+        target = value.get("value")
+        ctype = ctrl.get("type")
+        if ctype == "bool":
+            if not isinstance(target, bool):
+                raise ControlError("该设置项需要布尔开关值")
+        elif ctype == "range":
+            cmin, cmax, cstep = ctrl["min"], ctrl["max"], ctrl["step"]
+            if not number(target) or not cmin <= target <= cmax:
+                raise ControlError("设定值超出设备范围")
+            ticks = (target - cmin) / cstep
+            if abs(ticks - round(ticks)) > 0.00001:
+                raise ControlError("设定值与设备步长不符")
+        elif ctype == "enum":
+            if isinstance(target, bool) or not any(
+                opt.get("value") == target for opt in (ctrl.get("options") or [])
+            ):
+                raise ControlError("设备不支持该选项")
+        else:
+            raise ControlError("不支持的设置项类型")
 
 
 class Demo:
     mode = "demo"
+    provider = "demo"
 
     def __init__(self, path: Path):
         self.path = path
@@ -255,6 +293,7 @@ def normalize(slot, entity):
 
 class Assistant:
     mode = "live"
+    provider = "ha"
 
     def __init__(self, url, token, mapping, monitor_config=None):
         self.monitor_config = monitor_bindings({} if monitor_config is None else monitor_config)
@@ -397,12 +436,16 @@ class Household:
                 states = self.adapter.states()
                 error = ""
             except ControlError as exc:
-                bound = set(self.adapter.mapping) if self.adapter.mode == "live" else set(SLOTS)
-                states = {k: unavailable(d, k in bound) for k, d in SLOTS.items()}
+                if hasattr(self.adapter, "fallback_states"):
+                    states = self.adapter.fallback_states()
+                else:
+                    bound = set(self.adapter.mapping) if self.adapter.mode == "live" else set(SLOTS)
+                    states = {k: unavailable(d, k in bound) for k, d in SLOTS.items()}
                 error = str(exc)
             now = time.time()
             return {
                 "mode": self.adapter.mode,
+                "provider": getattr(self.adapter, "provider", self.adapter.mode),
                 "connected": not error,
                 "error": error,
                 "devices": list(states.values()),
@@ -438,9 +481,76 @@ class Household:
                         status, message = "failed", str(exc)
                     halted = status != "confirmed"
                 receipts.append({"id": key, "status": status, "message": message})
-                verb = {"on": "开启", "off": "关闭", "open": "打开", "close": "合拢", "level": "调节"}.get(action, action)
+                verb = {
+                    "on": "开启",
+                    "off": "关闭",
+                    "open": "打开",
+                    "close": "合拢",
+                    "level": "调节",
+                    "mode": "切换档位",
+                    "indicator_on": "开启指示灯",
+                    "indicator_off": "关闭指示灯",
+                    "alarm_on": "开启提示音",
+                    "alarm_off": "关闭提示音",
+                }.get(action, action)
                 if action == "level":
                     verb += f" {value:g}" + states[key].get("unit", "")
+                elif action == "mode":
+                    label = next(
+                        (opt["label"] for opt in (states[key].get("modes") or []) if opt["value"] == value),
+                        str(value),
+                    )
+                    verb += f" {label}"
+                elif action == "set_prop" and isinstance(value, dict):
+                    prop_id = value.get("prop")
+                    ctrl = next(
+                        (c for c in (states[key].get("controls") or []) if c.get("id") == prop_id),
+                        None,
+                    )
+                    cname = ctrl["label"] if ctrl else str(prop_id or "设置")
+                    target = value.get("value")
+                    if ctrl and ctrl.get("type") == "bool":
+                        verb = f"{cname} {'开启' if target else '关闭'}"
+                    elif ctrl and ctrl.get("type") == "enum":
+                        label = next(
+                            (opt["label"] for opt in (ctrl.get("options") or []) if opt.get("value") == target),
+                            str(target),
+                        )
+                        verb = f"{cname} 设为 {label}"
+                    elif ctrl and ctrl.get("type") == "range":
+                        unit = ctrl.get("unit") or ""
+                        val_text = f"{target:g}" if isinstance(target, (int, float)) else str(target)
+                        verb = f"{cname} 设为 {val_text}{unit}"
+                    else:
+                        verb = f"{cname} 设为 {target}"
                 level = "ok" if status == "confirmed" else "info" if status == "skipped" else "warn"
                 self.monitor.log("CTRL", level, f"{states[key]['name']} · {verb} · {message}")
             return receipts
+
+    def _require_mijia(self):
+        if getattr(self.adapter, "provider", "") != "mijia":
+            raise ControlError("当前未启用米家直连模式")
+        return self.adapter
+
+    def mijia_settings(self):
+        with self.lock:
+            return self._require_mijia().get_settings()
+
+    def mijia_sync(self):
+        with self.lock:
+            result = self._require_mijia().sync_catalog()
+            total = len({item["did"] for item in result.get("items", [])})
+            self.monitor.log("SYS", "info", f"已同步米家设备目录 · 共 {total} 台")
+            return result
+
+    def mijia_save_mappings(self, items):
+        with self.lock:
+            result = self._require_mijia().save_mappings(items)
+            self.monitor.log("SYS", "info", f"已更新米家设备映射 · 共 {result['count']} 项")
+            return result
+
+    def mijia_update_pin(self, device_id, **kwargs):
+        with self.lock:
+            result = self._require_mijia().update_device_pin(device_id, **kwargs)
+            self.monitor.log("SYS", "info", f"已更新设备沙盘标签 · {device_id}")
+            return result

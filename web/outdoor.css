@@ -51,13 +51,16 @@
   display: inline-flex;
   max-width: 100%;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 3px 9px;
-  border-radius: 9px;
+  gap: 5px;
+  min-height: 27px;
+  padding: 2px 8px;
+  border-radius: 8px;
   font-size: 11px;
   color: var(--text);
   white-space: nowrap;
+}
+@media (max-width: 560px) {
+  #outside-place { display: none; }
 }
 #outside-icon, #current-symbol { display: inline-flex; }
 #outside-icon svg, #outdoor-toggle > i svg { width: 14px; height: 14px; }
