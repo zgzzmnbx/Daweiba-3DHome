@@ -95,6 +95,14 @@ class Monitor:
         self.sequence = 0
         self.tick = self.connected = self.wan = None
 
+    def reconfigure(self, config):
+        self.config = dict(config or {})
+        for seq in self.series.values():
+            seq.clear()
+        self.counters.clear()
+        self.wan = None
+        self.tick = None
+
     def log(self, topic, level, text, stamp=None):
         self.sequence += 1
         self.events.append({"id": self.sequence, "time": int(stamp if stamp is not None else time.time()),
@@ -166,7 +174,7 @@ class Monitor:
             self.alarms[key] = active, streak, v["time"]
             v["alert"] = active
 
-    def snapshot(self, index, error, now):
+    def snapshot(self, index, error, now, extra_volumes=None):
         now = int(now)
         tick = now // INTERVAL
         new_tick = tick != self.tick
@@ -207,6 +215,14 @@ class Monitor:
                 volumes.append({"host": spec["host"], "volume": spec["volume"],
                                 "percent": val if val is not None and val <= 100 and unit_of(row) in ("%", "") else None,
                                 "time": sample_time(row) or (now if val is not None else None)})
+            if extra_volumes:
+                seen_vols = {(v["host"], v["volume"]) for v in volumes}
+                for item in extra_volumes:
+                    v = dict(item)
+                    k = (v.get("host"), v.get("volume"))
+                    if k not in seen_vols:
+                        seen_vols.add(k)
+                        volumes.append(v)
         if self.wan != wan and wan in ("online", "offline"):
             self.log("WAN", "ok" if wan == "online" else "warn", "外网已连接" if wan == "online" else "外网已断开", now)
         self.wan = wan
@@ -223,6 +239,6 @@ class Monitor:
             for v in volumes:
                 v["alert"] = self.alarms.get((v["host"], v["volume"]), (False,))[0]
         self.tick = tick
-        return {"stream": self.stream, "source": self.mode, "configured": self.mode == "demo" or bool(self.config),
+        return {"stream": self.stream, "source": self.mode, "configured": self.mode == "demo" or bool(self.config) or bool(volumes),
                 "time": now, "window": WINDOW, "wan": wan, "download": down, "upload": up,
                 "clients": clients, "volumes": volumes, "history": history, "events": list(self.events)}

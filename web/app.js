@@ -6,6 +6,7 @@ import { createTurntable } from './turntable.js';
 import { createOutdoor } from './outdoor.js';
 import { createMonitor } from './monitor.js';
 import { createMijiaSettings } from './settings.js';
+import { createVehiclePanel } from './vehicle-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -113,7 +114,7 @@ const turntable = createTurntable({
   readAngle: () => viewer.azimuth(),
   setAngle: angle => viewer.rotateTo(angle),
   available: () => viewer && isOrbitView(view) && !renovation?.active && !anchorPickState && !document.hidden && !pointersDown.size && !$('workspace').hasAttribute('data-monitor-overlay') &&
-    !$('details').open && !$('mijia-settings').open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
+    !$('details').open && !$('mijia-settings').open && !$('monitor-settings-dialog')?.open && !$('outdoor-card').hasAttribute('data-open') && !document.activeElement?.matches(textEditor),
   automatic: autoTurnEnabled,
   reducedMotion: () => reducedMotion.matches,
 });
@@ -134,8 +135,12 @@ function rememberAppearance(key, value) {
 }
 
 hydrateIcons();
-const monitor = createMonitor(() => turntable.activity());
 const outdoor = createOutdoor(sky => viewer?.setWeather(sky), () => turntable.activity());
+const monitor = createMonitor(() => turntable.activity(), {
+  onSaved: () => sync(true),
+  onNotice: notice,
+  onOpenSettings: () => outdoor.close(),
+});
 const mijiaSettings = createMijiaSettings({
   rooms,
   icon,
@@ -143,6 +148,18 @@ const mijiaSettings = createMijiaSettings({
   onNotice: notice,
   onActivity: () => turntable.activity(),
   onPickAnchor: startAnchorPick,
+});
+const vehiclePanel = createVehiclePanel({
+  onFocusVehicle: () => viewer?.focusVehicle(),
+  onNotice: notice,
+  onUpdated: (snap) => {
+    if (snap) {
+      if (data) data.vehicle = snap;
+      viewer?.updateVehicle(snap);
+    }
+    sync(true);
+  },
+  onActivity: () => turntable.activity(),
 });
 for (const room of rooms) {
   $('room-select').add(new Option(room.name, room.id));
@@ -235,6 +252,9 @@ function openRoom(id) {
   selectRoom(id);
   if (!clean) setPanel('room-panel');
 }
+function openVehicle() {
+  if (!clean) setPanel('vehicle-panel');
+}
 function showAppearance() {
   for (const button of $('finish-selector').children) {
     button.setAttribute('aria-pressed', String(button.dataset.finish === finish));
@@ -259,6 +279,8 @@ function setView(mode) {
   $('night-toggle').hidden = flat;
   $('focus-room').hidden = flat;
   $('focus-room').disabled = !viewer;
+  $('vehicle-focus').hidden = flat;
+  $('vehicle-focus').disabled = !viewer;
   $('workspace').classList.toggle('flat', flat);
   $('spread-control').hidden = mode !== 'exploded' || !viewer;
   for (const el of document.querySelectorAll('.camera-tools button:not(#clean-enter, #fullscreen-toggle)')) el.disabled = flat || !viewer;
@@ -277,13 +299,14 @@ function fallback() {
   for (const el of document.querySelectorAll('[data-view]'))
     if (isOrbitView(el.dataset.view) || el.dataset.view === 'top') el.disabled = true;
   $('model-status').hidden = true;
+  $('vehicle-focus').disabled = true;
   setView('plan');
   $('gesture-text').textContent = '三维不可用 · 点选实户图切换房间';
   renovation?.viewerChanged();
 }
 async function initViewer() {
   try {
-    viewer = await createViewer($('canvas-mount'), $('labels'), $('model-frame'), openRoom, focusDevice, fallback, notice);
+    viewer = await createViewer($('canvas-mount'), $('labels'), $('model-frame'), openRoom, focusDevice, fallback, notice, openVehicle);
     viewer.setWeather(outdoor.sky());
     $('model-status').hidden = true;
     showAppearance();
@@ -291,6 +314,8 @@ async function initViewer() {
     viewer.setPins(pins);
     viewer.setFocusedDevice(focusedDeviceId);
     viewer.update(resolvedDevices());
+    viewer.updateVehicle(data?.vehicle || null);
+    viewer.setVehicleSelected(activePanel === 'vehicle-panel');
     setView(view);
     renovation?.viewerChanged();
   } catch (error) {
@@ -306,11 +331,7 @@ async function openRenovation() {
       const { createRenovation } = await import('./renovation.js');
       renovation = createRenovation(() => viewer, notice, closeRenovation);
     }
-    const weather = $('outdoor-card');
-    if (weather.hasAttribute('data-open')) {
-      if (weather.hidePopover) weather.hidePopover();
-      else $('outdoor-close').click();
-    }
+    outdoor.close();
     setDirectory(false);
     renovation.open();
     turntable.activity();
@@ -361,6 +382,7 @@ function startAnchorPick(opts) {
     opts?.onCancel?.();
     return;
   }
+  outdoor.close();
   if (anchorPickState) stopAnchorPick(true);
   if (view === 'plan' || view === 'source') setView('iso');
   if (clean) setClean(false);
@@ -460,6 +482,8 @@ function setPanel(id, focus = false) {
     button.setAttribute('aria-expanded', String(open));
   }
   if (id === 'inventory') renderInventory();
+  if (id === 'vehicle-panel') vehiclePanel.load();
+  viewer?.setVehicleSelected(id === 'vehicle-panel');
   if (focus && id) $(id).querySelector('h2').focus({ preventScroll: true });
   else if (focus && previous) panelButtons.find((b) => b.dataset.panel === previous)?.focus({ preventScroll: true });
 }
@@ -503,6 +527,7 @@ if (!('focusGroup' in HTMLElement.prototype)) {
 }
 function setClean(on) {
   clean = on;
+  if (on) outdoor.close();
   setDirectory(false);
   setTools(false);
   $('workspace').classList.toggle('clean', on);
@@ -1111,7 +1136,7 @@ function showConnection() {
     (data?.auth_required ? '<button class="secondary" data-dialog-action="logout">锁定退出</button>' : '') +
     (mijia ? '<button class="secondary" data-dialog-action="mijia-settings">' + icon('settings') + '设备映射设置</button>' : '') +
     '<button class="primary" data-dialog-action="refresh">同步状态</button>';
-  if (!$('details').open) $('details').showModal();
+  if (!$('details').open) { outdoor.close(); $('details').showModal(); }
 }
 function actionText(d, action, value) {
   if (action === 'mode') {
@@ -1200,7 +1225,7 @@ function renderSceneDialog() {
         icon('play') +
         (busy ? '执行中…' : '执行场景') +
         '</button>');
-  if (!$('details').open) $('details').showModal();
+  if (!$('details').open) { outdoor.close(); $('details').showModal(); }
 }
 function paintConnectivity() {
   const ok = !networkFailed && !!data?.connected;
@@ -1236,6 +1261,7 @@ async function sync(force = false) {
     const next = await res.json();
     if (seq !== epoch) return;
     const changed = networkFailed || JSON.stringify(data?.devices) !== JSON.stringify(next.devices);
+    const vehicleChanged = networkFailed || JSON.stringify(data?.vehicle) !== JSON.stringify(next.vehicle);
     const first = !data;
     data = next;
     networkFailed = false;
@@ -1245,6 +1271,10 @@ async function sync(force = false) {
       pins = true;
       $('hotspots-button').setAttribute('aria-pressed', 'true');
       viewer?.setPins(true);
+    }
+    if (vehicleChanged || force) {
+      viewer?.updateVehicle(next.vehicle || null);
+      vehiclePanel.setSummary(next.vehicle || null);
     }
     if (changed || force) {
       $('metric-device-label').textContent = data.mode === 'live' ? '已绑定' : '设备';
@@ -1371,8 +1401,9 @@ for (const name of ['keydown', 'keyup']) window.addEventListener(name, e => {
 for (const name of ['focusin', 'focusout']) document.addEventListener(name, e => {
   if (e.target.matches(textEditor)) queueMicrotask(() => turntable.activity());
 });
-for (const id of ['details', 'mijia-settings']) {
-  new MutationObserver(() => turntable.activity()).observe($(id), { attributes: true, attributeFilter: ['open'] });
+for (const id of ['details', 'mijia-settings', 'monitor-settings-dialog']) {
+  const el = $(id);
+  if (el) new MutationObserver(() => turntable.activity()).observe(el, { attributes: true, attributeFilter: ['open'] });
 }
 function resumeAfterBlur() {
   pointersDown.clear();
@@ -1478,9 +1509,11 @@ document.addEventListener('click', (e) => {
       body: '{}',
     }).finally(() => location.reload());
   } else if (b.dataset.dialogAction === 'mijia-settings') {
+    outdoor.close();
     $('details').close();
     mijiaSettings.open($('connection'));
   } else if (b.id === 'room-settings' || b.id === 'inventory-settings' || b.hasAttribute('data-open-mijia-settings')) {
+    outdoor.close();
     mijiaSettings.open(b);
   } else if (b.dataset.dialogAction === 'refresh') {
     sync(true).then(() => {
@@ -1525,7 +1558,7 @@ document.addEventListener('keydown', (event) => {
     stopAnchorPick(true);
     return;
   }
-  if (event.key !== 'Escape' || $('details').open || $('mijia-settings').open || $('outdoor-card').hasAttribute('data-open')) return;
+  if (event.key !== 'Escape' || $('details').open || $('mijia-settings').open || $('monitor-settings-dialog')?.open || $('outdoor-card').hasAttribute('data-open')) return;
   if (document.documentElement.classList.contains('pseudo-fullscreen')) {
     document.documentElement.classList.remove('pseudo-fullscreen');
     setClean(false);

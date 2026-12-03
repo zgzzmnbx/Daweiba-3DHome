@@ -59,21 +59,35 @@ body[data-theme="cyber"] .resource-card::before { background: var(--wire); }
 .monitor-head h2 {
   display: inline-flex; align-items: center; gap: 7px; margin: 0;
   color: var(--ink); font-size: 14px; font-weight: 620; letter-spacing: .025em;
+  white-space: nowrap; flex-shrink: 0;
 }
 .monitor-head i { display: inline-flex; }
 .monitor-head i svg { width: 16px; height: 16px; color: var(--muted); }
 body[data-theme="cyber"] .monitor-head i svg { color: var(--signal); }
 body[data-theme="cyber"] .resource-card .monitor-head i svg { color: var(--wire); }
-.monitor-head > small, .resource-title small, .wan-strip time, .traffic-figure figcaption,
+.monitor-head > small, .resource-title small, .monitor-meta, .wan-strip time, .traffic-figure figcaption,
 .fleet-head b, .nas-label b, .response-row b, .client-legend dd { font: 11px var(--mono); font-variant-numeric: tabular-nums; }
-.monitor-head > small, .resource-title small, .wan-strip time, .traffic-figure figcaption { color: var(--muted); }
-.network-card .monitor-head { padding-right: 23px; }
+.monitor-head > small, .resource-title small, .monitor-meta, .wan-strip time, .traffic-figure figcaption { color: var(--muted); }
+.network-card .monitor-head { padding-right: 30px; }
+.monitor-cfg-btn {
+  width: 24px; height: 24px; min-height: 24px; padding: 0; color: var(--muted);
+  background: var(--raised); border: 1px solid var(--line); border-radius: 6px; flex: none;
+}
+.monitor-cfg-btn svg { width: 13px; height: 13px; }
+.monitor-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  margin-top: 3px; font-size: 10px;
+}
+#monitor-source {
+  font-size: 10px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.monitor-meta time { flex: none; }
 #monitor-close {
   width: 26px; height: 26px; padding: 4px; color: var(--muted);
   z-index: 3; pointer-events: auto; background: var(--raised); border: 1px solid var(--line);
 }
 #monitor-close svg { width: 13px; height: 13px; }
-.wan-strip { margin: 12px 0 9px; color: var(--muted); font: 10px var(--mono); }
+.wan-strip { margin: 6px 0 7px; color: var(--muted); font: 10px var(--mono); }
 #wan-state::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 #wan-state[data-status="online"] { color: var(--green); }
 #wan-state[data-status="offline"], #wan-state[data-status="stale"] { color: var(--alarm); }
@@ -181,19 +195,21 @@ body[data-theme="cyber"] .resource-card .monitor-head i svg { color: var(--wire)
     display: flex;
     flex-direction: column;
     gap: 7px;
-    align-self: start;
+    align-self: stretch;
+    height: 100%;
     max-block-size: 100%;
     min-block-size: 0;
+    overflow: hidden;
   }
-  .meter-rail { gap: 7px; overflow: auto; scrollbar-width: thin; pointer-events: auto; }
+  .meter-rail { flex: 0 1 auto; min-height: 0; gap: 7px; overflow: auto; scrollbar-width: thin; pointer-events: auto; }
   .meter-rail > .monitor-card { flex: none; padding: 8px 11px; }
   #monitor-close { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; }
-  #event-card { flex: 0 0 clamp(124px, 15vh, 152px); padding-block: 7px 6px; padding-inline: 9px; }
+  #event-card { flex: 1 1 130px; min-height: 112px; padding-block: 7px 6px; padding-inline: 9px; overflow: hidden; }
   .event-card .monitor-head h2 { font-size: 12px; gap: 4px; }
   .event-card .monitor-head i svg { width: 13px; height: 13px; }
   .event-card .log-controls { gap: 4px; }
   .event-card .log-controls select { max-inline-size: 68px; }
-  .wan-strip { margin-block: 6px 5px; }
+  .wan-strip { margin-block: 4px 5px; }
   .traffic-readings b { font-size: clamp(19px, 1.55vw, 25px); }
   #wan-plot { height: 42px; }
   .clients-ring { width: 58px; height: 58px; }
@@ -232,4 +248,111 @@ body[data-theme="cyber"] .resource-card .monitor-head i svg { color: var(--wire)
   .wan-strip { margin-block: 5px 4px; }
   .clients-ring { width: 52px; height: 52px; }
   .clients-split { margin-block: 5px 6px; }
+}
+
+#monitor-settings-dialog {
+  width: min(500px, calc(100% - 28px));
+  max-height: min(82vh, 660px);
+  max-height: min(82dvh, 660px);
+  padding: 18px 20px;
+  background: var(--panel);
+  border: 1px solid var(--strong-line);
+  border-radius: 12px;
+  color: var(--ink);
+  box-shadow: 0 22px 80px #0008;
+}
+
+#monitor-settings-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#monitor-router-list {
+  flex: 1;
+  min-height: 110px;
+  max-height: 46vh;
+  max-height: 46dvh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--raised) 55%, transparent);
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.router-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  cursor: pointer;
+  transition: border-color .14s, background .14s;
+}
+
+.router-option:hover {
+  border-color: var(--strong-line);
+}
+
+.router-option[data-selected="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+
+.router-option input[type="radio"] {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.router-option-body {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+
+.router-option-body strong {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.router-option-body small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.router-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.router-caps span {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 10px;
+}
+
+#monitor-settings-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#monitor-settings-sync svg {
+  width: 14px;
+  height: 14px;
 }

@@ -21,11 +21,13 @@ from auth import PanelAuth
 from home import SCENES, Assistant, ControlError, Demo, Household
 from mijia import MijiaDirect
 from outdoor import Outdoor
+from synology import SynologyNas
+from vehicle import VehicleStore
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PROJECT_ID = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
-VERSION = "0.2.1"
+VERSION = "0.4.2"
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -82,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
     ):
         payload = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
         self.send_response(status)
-        if len(payload) >= 1024 and media.startswith(("text/", "image/svg+xml")):
+        if len(payload) >= 1024 and (media.startswith(("text/", "image/svg+xml")) or media == "model/gltf-binary"):
             self.send_header("Vary", "Accept-Encoding")
             if accepts_gzip(self.headers.get("Accept-Encoding", "")):
                 payload = gzip.compress(payload, compresslevel=4, mtime=0)
@@ -111,6 +113,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def is_authenticated(self):
         return self.auth is None or self.auth.verify_cookie_header(self.headers.get("Cookie", ""))
+
+    def extract_vehicle_token(self):
+        auth_header = self.headers.get("Authorization", "")
+        if auth_header:
+            scheme, _, token = auth_header.strip().partition(" ")
+            if scheme.lower() == "bearer" and token.strip():
+                return token.strip()
+        x_tok = self.headers.get("X-Vehicle-Token", "").strip()
+        return x_tok or None
 
     def client_rate_key(self, expected_origin):
         if expected_origin == self.public_origin:
@@ -153,7 +164,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.tailscale_map.get(host.lower())
 
     def do_GET(self):
-        if self.request_origin() is None:
+        expected = self.request_origin()
+        if expected is None:
             return self.respond(403, {"error": "访问地址未获允许"})
         path = unquote(urlsplit(self.path).path)
         authenticated = self.is_authenticated()
@@ -161,6 +173,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(
                 200, {"auth_required": self.auth is not None, "authenticated": authenticated}
             )
+        if path == "/api/vehicle":
+            if self.home.vehicle is None:
+                return self.respond(404, {"error": "接口不存在"})
+            if not authenticated:
+                raw_token = self.extract_vehicle_token()
+                if not raw_token:
+                    return self.respond(401, {"error": "请输入入户密码", "auth_required": True})
+                ok, retry_after = self.home.vehicle.token_auth.verify(raw_token, self.client_rate_key(expected))
+                if retry_after > 0:
+                    return self.respond(
+                        429,
+                        {"error": f"令牌尝试次数过多，请 {retry_after} 秒后再试"},
+                        extra_headers=[("Retry-After", str(retry_after))],
+                    )
+                if not ok:
+                    return self.respond(401, {"error": "车况推送令牌无效"})
+            return self.respond(200, self.home.vehicle.snapshot())
         if path == "/api/info":
             if self.auth is not None and not authenticated:
                 return self.respond(
@@ -205,6 +234,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, self.home.mijia_settings())
             except ControlError as exc:
                 return self.respond(409, {"error": str(exc)})
+        if path == "/api/mijia/monitor":
+            if getattr(self.home.adapter, "provider", "") != "mijia":
+                return self.respond(404, {"error": "接口不存在"})
+            try:
+                return self.respond(200, self.home.mijia_monitor_settings())
+            except ControlError as exc:
+                return self.respond(409, {"error": str(exc)})
         if path == "/api/weather":
             return self.respond(200, self.outdoor.weather())
         if path == "/api/holidays":
@@ -223,11 +259,57 @@ class Handler(BaseHTTPRequestHandler):
             payload = payload.replace(b"{{APP_VERSION}}", VERSION.encode("ascii"))
         return self.respond(200, payload, MIME[file.suffix], cache_control=cache)
 
+    def _read_json_body(self, max_bytes=4096):
+        if self.headers.get_content_type() != "application/json":
+            return None, (415, {"error": "需要 JSON 格式"})
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= max_bytes:
+                raise ValueError("请求体大小超出限制")
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise TypeError("需要 JSON 对象")
+            return data, None
+        except (ValueError, TypeError, UnicodeDecodeError) as exc:
+            return None, (400, {"error": str(exc) or "请求参数有误"})
+
     def do_POST(self):
         expected = self.request_origin()
+        if expected is None:
+            return self.respond(403, {"error": "访问地址未获允许"})
+        path = unquote(urlsplit(self.path).path)
+        if path in ("/api/vehicle", "/api/vehicle/telemetry"):
+            if self.home.vehicle is None:
+                return self.respond(404, {"error": "接口不存在"})
+            raw_token = self.extract_vehicle_token()
+            if raw_token is not None:
+                ok, retry_after = self.home.vehicle.token_auth.verify(raw_token, self.client_rate_key(expected))
+                if retry_after > 0:
+                    return self.respond(
+                        429,
+                        {"error": f"令牌尝试次数过多，请 {retry_after} 秒后再试"},
+                        extra_headers=[("Retry-After", str(retry_after))],
+                    )
+                if not ok:
+                    return self.respond(401, {"error": "车况推送令牌无效"})
+                default_source = "phone_shortcut"
+            else:
+                if not self.csrf_ok(expected):
+                    return self.respond(403, {"error": "请从当前家庭面板执行操作"})
+                if not self.is_authenticated():
+                    return self.respond(401, {"error": "请输入入户密码", "auth_required": True})
+                default_source = "manual"
+            data, err = self._read_json_body(4096)
+            if err:
+                return self.respond(err[0], err[1])
+            try:
+                return self.respond(200, self.home.record_vehicle(data, default_source=default_source))
+            except ControlError as exc:
+                return self.respond(409, {"error": str(exc)})
+            except (ValueError, TypeError) as exc:
+                return self.respond(400, {"error": str(exc) or "车况参数有误"})
         if not self.csrf_ok(expected):
             return self.respond(403, {"error": "请从当前家庭面板执行操作"})
-        path = unquote(urlsplit(self.path).path)
         if path == "/api/auth/login":
             if self.auth is None:
                 return self.respond(404, {"error": "接口不存在"})
@@ -263,7 +345,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, {"ok": True}, extra_headers=[("Set-Cookie", header)])
         if not self.is_authenticated():
             return self.respond(401, {"error": "请输入入户密码", "auth_required": True})
-        if path in ("/api/mijia/sync", "/api/mijia/mappings", "/api/mijia/pin"):
+        if path == "/api/vehicle/token":
+            if self.home.vehicle is None:
+                return self.respond(404, {"error": "接口不存在"})
+            if self.headers.get("Content-Type") and self.headers.get_content_type() != "application/json":
+                return self.respond(415, {"error": "需要 JSON 格式"})
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 0 or length > 2048:
+                    raise ValueError("请求体大小超出限制")
+                if length:
+                    data = json.loads(self.rfile.read(length))
+                    if not isinstance(data, dict):
+                        raise TypeError("需要 JSON 对象")
+                return self.respond(200, self.home.rotate_vehicle_token())
+            except ControlError as exc:
+                return self.respond(409, {"error": str(exc)})
+            except (ValueError, TypeError, UnicodeDecodeError) as exc:
+                return self.respond(400, {"error": str(exc) or "操作参数有误"})
+        if path in ("/api/mijia/sync", "/api/mijia/mappings", "/api/mijia/pin", "/api/mijia/monitor"):
             if getattr(self.home.adapter, "provider", "") != "mijia":
                 return self.respond(404, {"error": "接口不存在"})
             try:
@@ -280,6 +380,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(200, self.home.mijia_sync())
                 if self.headers.get_content_type() != "application/json":
                     return self.respond(415, {"error": "需要 JSON 格式"})
+                if path == "/api/mijia/monitor":
+                    if not 0 < length <= 2048:
+                        raise ValueError("请求体大小超出限制")
+                    data = json.loads(self.rfile.read(length))
+                    if not isinstance(data, dict) or "router_did" not in data:
+                        raise ValueError("请提供 router_did 参数")
+                    return self.respond(200, self.home.mijia_save_monitor(data.get("router_did")))
                 if path == "/api/mijia/pin":
                     if not 0 < length <= 4096:
                         raise ValueError("请求体大小超出限制")
@@ -452,7 +559,16 @@ def _expand_tailscale_origins(origins):
 
 
 def make_server(
-    port, adapter, public_origin=None, *, lan_origin=None, tailscale_origins=(), auth=None, outdoor=None
+    port,
+    adapter,
+    public_origin=None,
+    *,
+    lan_origin=None,
+    tailscale_origins=(),
+    auth=None,
+    outdoor=None,
+    nas=None,
+    vehicle=None,
 ):
     if public_origin is not None:
         if adapter.mode != "demo" and auth is None:
@@ -466,9 +582,25 @@ def make_server(
     if outdoor is None:
         directory = adapter.path.parent if isinstance(adapter, Demo) else ROOT / "local"
         outdoor = Outdoor(directory)
+    if vehicle is None:
+        if isinstance(adapter, Demo):
+            v_db = adapter.path.parent / (adapter.path.stem + "-vehicle.sqlite3")
+            tok_override = os.environ.get("JULONG_VEHICLE_TOKEN")
+            if tok_override:
+                v_token = Path(tok_override)
+            elif public_origin is not None and auth is None:
+                v_token = None
+            else:
+                v_token = adapter.path.parent / (adapter.path.stem + "-vehicle-token.json")
+        else:
+            db_override = os.environ.get("JULONG_VEHICLE_DB")
+            tok_override = os.environ.get("JULONG_VEHICLE_TOKEN")
+            v_db = Path(db_override) if db_override else ROOT / "local" / "vehicle.sqlite3"
+            v_token = Path(tok_override) if tok_override else ROOT / "local" / "vehicle-token.json"
+        vehicle = VehicleStore(v_db, mode=adapter.mode, token_path=v_token)
     handler = partial(
         Handler,
-        home=Household(adapter),
+        home=Household(adapter, nas=nas, vehicle=vehicle),
         outdoor=outdoor,
         public_origin=public_origin,
         lan_origin=lan_origin,
@@ -524,9 +656,16 @@ def main():
     args = cli.parse_args()
     lan_origin = args.lan_origin
     auth = None
+    nas = None
     try:
         if args.auth_file:
             auth = PanelAuth.from_file(Path(args.auth_file))
+        if args.live or args.mijia:
+            syno_override = os.environ.get("JULONG_SYNOLOGY_CONFIG")
+            syno_path = Path(syno_override) if syno_override else ROOT / "local" / "synology.json"
+            if syno_override or syno_path.is_file():
+                nas = SynologyNas.from_file(syno_path, sync_fetch=False)
+                nas.start()
         if args.live:
             adapter = Assistant(
                 os.environ.get("JULONG_HA_URL", ""),
@@ -544,6 +683,7 @@ def main():
                 live_mapping("JULONG_MIJIA_MAP", "mijia.json"),
                 map_path=map_path,
                 catalog_path=ROOT / "local" / "mijia-catalog.json",
+                monitor_path=ROOT / "local" / "mijia-monitor.json",
                 spec_cache_dir=ROOT / "local" / "spec-cache-raw",
             )
         else:
@@ -571,6 +711,7 @@ def main():
             lan_origin=lan_origin,
             tailscale_origins=canonical_ts,
             auth=auth,
+            nas=nas,
         )
     except ValueError as exc:
         print(str(exc) or "局域网演示地址无效，请核对 local/lan-demo-origin.txt。", file=sys.stderr)

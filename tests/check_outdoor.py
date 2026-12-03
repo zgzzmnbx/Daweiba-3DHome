@@ -80,6 +80,21 @@ def check(browser, origin, phone=False):
     expect(page.locator(".rain-air")).to_be_hidden()
     trigger.click()
     expect(page.locator("#holiday-list")).to_be_visible()
+    if phone:
+        page.touchscreen.tap(width - 12, height - 12)
+        expect(panel).to_be_hidden()
+    else:
+        page.mouse.move(width * 0.65, height * 0.5)
+        page.mouse.wheel(0, -120)
+        expect(panel).to_be_hidden()
+        trigger.click()
+        expect(panel).to_be_visible()
+        page.mouse.click(width * 0.65, height * 0.5, button="right")
+        expect(panel).to_be_hidden()
+        trigger.click()
+        expect(panel).to_be_visible()
+        page.mouse.move(width * 0.65, height * 0.5)
+        expect(panel).to_be_hidden(timeout=4500)
     assert not errors and not writes, (errors, writes)
     page.close()
 

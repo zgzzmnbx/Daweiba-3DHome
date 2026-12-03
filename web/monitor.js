@@ -1,6 +1,15 @@
 const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const value = n => Number.isFinite(n) ? String(n) : '—';
 const rate = n => Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 1 }) : '—';
+const speedRate = n => Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: n > 0 && n < 1 ? 2 : 1 }) : '—';
+const formatBytes = b => {
+  if (!Number.isFinite(b) || b < 0) return '';
+  const tib = 1024 ** 4, gib = 1024 ** 3, mib = 1024 ** 2;
+  if (b >= tib) return (b / tib).toFixed(2) + ' TiB';
+  if (b >= gib) return (b / gib).toFixed(b >= 100 * gib ? 0 : 1) + ' GiB';
+  return Math.round(b / mib) + ' MiB';
+};
 const clock = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const timeOf = sec => clock.format(sec * 1000);
 const palette = ['var(--signal)', 'var(--wire)', 'var(--meter-other)'];
@@ -55,7 +64,7 @@ function plot(net, rtts, lastRtt) {
   $('wan-area').setAttribute('d', down.area);
   marker('wan-down-point', down.last); marker('wan-up-point', up.last);
   $('wan-peak').textContent = '0–' + peak + ' Mbit/s';
-  $('wan-plot').setAttribute('aria-label', '近五分钟网络流量，当前下载 ' + rate(net.download) + '，上传 ' + rate(net.upload) + ' Mbit/s');
+  $('wan-plot').setAttribute('aria-label', '近五分钟网络流量，当前下载 ' + speedRate(net.download) + '，上传 ' + speedRate(net.upload) + ' Mbit/s');
   $('monitor-mini-line').setAttribute('d', waveform(download, net.time, net.window, 48, 16, peak).line);
   const now = Date.now() / 1000;
   const span = Math.max(8, Math.min(net.window, now - (rtts[0]?.[0] ?? now)));
@@ -75,6 +84,12 @@ function resources(net, devices, connected, provider) {
   const ring = $('clients-ring');
   ring.style.background = arcs.length ? 'conic-gradient(from -90deg,' + arcs.join(',') + ')' : '';
   ring.setAttribute('aria-label', '接入终端 ' + value(c.total) + ' 台，无线 ' + value(c.wifi) + '，有线 ' + value(c.wired) + '，未分类 ' + value(c.other));
+  const nasMeta = $('nas-meta');
+  if (nasMeta) {
+    nasMeta.textContent = net.nas?.model
+      ? net.nas.model + (Number.isFinite(net.nas.temperature) ? ' · ' + net.nas.temperature + '°C' : '')
+      : 'NAS';
+  }
   const meters = document.createDocumentFragment();
   for (const v of net.volumes) {
     const row = document.createElement('div'), label = document.createElement('div');
@@ -86,7 +101,12 @@ function resources(net, devices, connected, provider) {
     meter.min = 0; meter.max = 100; meter.value = v.percent ?? 0;
     meter.hidden = v.percent == null;
     meter.setAttribute('aria-label', name.textContent + '使用率');
-    row.title = v.time ? '最近记录 ' + timeOf(v.time) + (v.alert ? ' · 容量提醒' : '') : '尚无有效读数';
+    const tip = [];
+    if (Number.isFinite(v.used_bytes) && Number.isFinite(v.total_bytes) && v.total_bytes > 0) {
+      tip.push(`已用 ${formatBytes(v.used_bytes)} / ${formatBytes(v.total_bytes)}（剩余 ${formatBytes(Math.max(0, v.total_bytes - v.used_bytes))}）`);
+    }
+    tip.push(v.time ? '最近记录 ' + timeOf(v.time) + (v.alert ? ' · 容量提醒' : '') : '尚无有效读数');
+    row.title = tip.join(' · ');
     label.append(name, percent); row.append(label, meter); meters.append(row);
   }
   if (!net.volumes.length) {
@@ -113,7 +133,7 @@ function logRow(item, animate) {
   row.append(when, topic, content); return row;
 }
 
-export function createMonitor(activity) {
+export function createMonitor(activity, { onSaved, onNotice, onOpenSettings } = {}) {
   const workspace = $('workspace'), aside = $('monitoring'), trigger = $('monitor-toggle'), scroll = $('log-scroll');
   const explicit = new URLSearchParams(location.search).get('monitor');
   let wideOpen = true, smallOpen = false;
@@ -162,14 +182,20 @@ export function createMonitor(activity) {
   function show() {
     if (!current?.monitor) return;
     const net = current.monitor;
-    $('monitor-source').textContent = net.source === 'demo' ? '演示数据' : net.configured ? '实户 · HA' : current.provider === 'mijia' ? '实户 · 米家直连' : '实户 · 未配置';
+    const cfgBtn = $('monitor-settings');
+    if (cfgBtn) cfgBtn.hidden = current.provider !== 'mijia';
+    $('monitor-source').textContent = net.source === 'demo'
+      ? '演示数据'
+      : current.provider === 'mijia'
+        ? (net.router?.name ? '小米路由器 · ' + net.router.name : '实户 · 米家直连')
+        : net.configured ? '实户 · HA' : '实户 · 未配置';
     $('monitor-stamp').textContent = timeOf(net.time);
     $('monitor-stamp').dateTime = new Date(net.time * 1000).toISOString();
     const status = lost || !current.connected ? 'stale' : net.wan;
     aside.toggleAttribute('data-stale', status === 'stale');
     $('wan-state').dataset.status = status;
     $('wan-state').textContent = 'WAN · ' + ({ online:'已连接', offline:'已断开', unbound:'未绑定', unknown:'待采样', stale:'同步中断' })[status];
-    $('net-down').textContent = rate(net.download); $('net-up').textContent = rate(net.upload);
+    $('net-down').textContent = speedRate(net.download); $('net-up').textContent = speedRate(net.upload);
     plot(net, rtts, lost ? null : rtts.at(-1)?.[1]);
     if (open) { resources(net, current.devices, current.connected && !lost, current.provider); drawLog(); }
   }
@@ -195,10 +221,147 @@ export function createMonitor(activity) {
   trigger.addEventListener('click', () => toggle(true));
   wide.addEventListener('change', () => layout());
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && open && !wide.matches && !$('details').open && !$('outdoor-card').hasAttribute('data-open')) {
+    if (
+      e.key === 'Escape' &&
+      open &&
+      !wide.matches &&
+      !$('details').open &&
+      !$('mijia-settings')?.open &&
+      !$('monitor-settings-dialog')?.open &&
+      !$('outdoor-card').hasAttribute('data-open')
+    ) {
       e.stopImmediatePropagation(); toggle(false);
     }
   }, true);
+
+  const cfgBtn = $('monitor-settings');
+  const dlg = $('monitor-settings-dialog');
+  const routerList = $('monitor-router-list');
+  const cfgStatus = $('monitor-settings-status');
+  const cfgSync = $('monitor-settings-sync');
+  const cfgSave = $('monitor-settings-save');
+  const cfgCancel = $('monitor-settings-cancel');
+  let selectedDid = '';
+  let routerBusy = false;
+
+  function setCfgStatus(text, isErr = false) {
+    if (!cfgStatus) return;
+    cfgStatus.textContent = text || '';
+    cfgStatus.className = 'settings-status' + (isErr ? ' err' : '');
+  }
+  function setCfgBusy(next) {
+    routerBusy = next;
+    if (cfgSync) cfgSync.disabled = next;
+    if (cfgSave) cfgSave.disabled = next;
+    if (cfgCancel) cfgCancel.disabled = next;
+  }
+  function renderRouters(payload) {
+    if (!routerList) return;
+    selectedDid = payload?.router_did || '';
+    const routers = payload?.routers || [];
+    const cards = [
+      `<label class="router-option" data-selected="${selectedDid === ''}">` +
+      `<input type="radio" name="monitor-router" value=""${selectedDid === '' ? ' checked' : ''}>` +
+      `<div class="router-option-body"><strong>不绑定路由器</strong><small>仅保留米家设备在线总览与操作日志</small></div></label>`,
+      ...routers.map(r => {
+        const active = selectedDid === r.did;
+        const place = r.home && r.mijia_room && r.home !== r.mijia_room ? `${r.home} · ${r.mijia_room}` : (r.mijia_room || r.home || '米家账号');
+        const caps = (r.caps || []).map(c => `<span>${esc(c)}</span>`).join('');
+        return (
+          `<label class="router-option" data-selected="${active}">` +
+          `<input type="radio" name="monitor-router" value="${esc(r.did)}"${active ? ' checked' : ''}>` +
+          `<div class="router-option-body">` +
+          `<strong><span class="setting-dot ${r.online ? 'on' : 'off'}"></span>${esc(r.name)}</strong>` +
+          `<small>${r.online ? '在线' : '离线'} · ${esc(place)}${r.model ? ` · <code>${esc(r.model)}</code>` : ''}</small>` +
+          (caps ? `<div class="router-caps">${caps}</div>` : '') +
+          `</div></label>`
+        );
+      }),
+    ];
+    if (!routers.length) {
+      cards.push('<p class="settings-empty">未在当前米家账号中发现支持速率监测的小米路由器，可点“同步路由器列表”重试。</p>');
+    }
+    routerList.innerHTML = cards.join('');
+  }
+  async function loadRouterSettings() {
+    setCfgBusy(true);
+    setCfgStatus('正在读取小米路由器列表…');
+    try {
+      const res = await fetch('/api/mijia/monitor', { cache: 'no-store' });
+      if (res.status === 401) { location.reload(); return; }
+      const body = await res.json();
+      if (!res.ok) throw Error(body.error || '读取家庭网络设置失败');
+      renderRouters(body);
+      setCfgStatus(body.routers?.length ? '选择绑定一台路由器即可实时显示网速与接入终端。' : '');
+    } catch (err) {
+      setCfgStatus(err.message || '读取家庭网络设置失败', true);
+    } finally {
+      setCfgBusy(false);
+    }
+  }
+  if (cfgBtn && dlg) {
+    cfgBtn.addEventListener('click', () => {
+      onOpenSettings?.();
+      if (!dlg.open) dlg.showModal();
+      activity?.();
+      loadRouterSettings();
+    });
+    routerList.addEventListener('change', e => {
+      if (e.target.name !== 'monitor-router') return;
+      selectedDid = e.target.value;
+      for (const el of routerList.querySelectorAll('.router-option')) {
+        const input = el.querySelector('input[type="radio"]');
+        el.dataset.selected = String(!!input?.checked);
+      }
+    });
+    cfgSync.addEventListener('click', async () => {
+      if (routerBusy) return;
+      setCfgBusy(true);
+      setCfgStatus('正在从米家云端同步路由器列表…');
+      try {
+        const res = await fetch('/api/mijia/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Home-Panel': '1' },
+          body: '{}',
+        });
+        if (res.status === 401) { location.reload(); return; }
+        const body = await res.json();
+        if (!res.ok) throw Error(body.error || '同步路由器失败');
+        await loadRouterSettings();
+      } catch (err) {
+        setCfgStatus(err.message || '同步路由器失败', true);
+        setCfgBusy(false);
+      }
+    });
+    cfgSave.addEventListener('click', async () => {
+      if (routerBusy) return;
+      setCfgBusy(true);
+      setCfgStatus('正在保存家庭网络数据源…');
+      try {
+        const res = await fetch('/api/mijia/monitor', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Home-Panel': '1' },
+          body: JSON.stringify({ router_did: selectedDid }),
+        });
+        if (res.status === 401) { location.reload(); return; }
+        const body = await res.json();
+        if (!res.ok) throw Error(body.error || '保存家庭网络设置失败');
+        dlg.close();
+        const bound = (body.routers || []).find(r => r.did === body.router_did);
+        onNotice?.(bound ? `已将家庭网络绑定至「${bound.name}」` : '已解除家庭网络路由器绑定');
+        await onSaved?.();
+      } catch (err) {
+        setCfgStatus(err.message || '保存家庭网络设置失败', true);
+      } finally {
+        setCfgBusy(false);
+      }
+    });
+    cfgCancel.addEventListener('click', () => dlg.close());
+    dlg.addEventListener('close', () => {
+      activity?.();
+      if (cfgBtn.isConnected && !cfgBtn.hidden) cfgBtn.focus({ preventScroll: true });
+    });
+  }
   function browserLog(text, level) {
     browserEvents.push({ key: 'browser-' + ++clientId, time: Date.now()/1000, level, topic:'WEB', text });
     browserEvents = browserEvents.slice(-16);

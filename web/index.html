@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/outdoor.css" />
     <link rel="stylesheet" href="/monitor.css" />
     <link rel="stylesheet" href="/renovation.css" />
+    <link rel="stylesheet" href="/vehicle.css" />
     <script type="importmap">
       { "imports": { "three": "/vendor/three/three.module.min.js" } }
     </script>
@@ -54,6 +55,7 @@
               <button data-panel="room-panel" aria-label="房间控制" title="房间控制" aria-controls="room-panel" aria-expanded="false"><i data-icon="sliders"></i></button>
               <button data-panel="scenes" aria-label="快捷场景" title="快捷场景" aria-controls="scenes" aria-expanded="false"><i data-icon="play"></i></button>
               <button data-panel="inventory" aria-label="设备清单" title="设备清单" aria-controls="inventory" aria-expanded="false"><i data-icon="grid"></i></button>
+              <button data-panel="vehicle-panel" aria-label="小鹏 P7 车况" title="小鹏 P7 车况" aria-controls="vehicle-panel" aria-expanded="false"><i data-icon="car"></i></button>
             </div>
             <span class="toolbar-divider" role="separator" aria-orientation="vertical"></span>
             <div class="tools-region">
@@ -136,8 +138,9 @@
           <button id="monitor-close" class="icon-btn" title="收起运行监测" aria-label="收起运行监测"><i data-icon="x"></i></button>
           <div class="meter-rail">
             <section class="monitor-card network-card float-card" aria-labelledby="net-heading">
-              <header class="monitor-head"><h2 id="net-heading"><i data-icon="signal"></i>家庭网络</h2><small id="monitor-source">同步中</small></header>
-              <div class="wan-strip"><span id="wan-state">WAN · 待采样</span><time id="monitor-stamp" title="控制台读取时间（北京时间）"></time></div>
+              <header class="monitor-head"><h2 id="net-heading"><i data-icon="signal"></i>家庭网络</h2><button id="monitor-settings" class="icon-btn monitor-cfg-btn" type="button" title="家庭网络数据源设置（小米路由器）" aria-label="家庭网络设置" hidden><i data-icon="settings"></i></button></header>
+              <div class="monitor-meta"><small id="monitor-source">同步中</small><time id="monitor-stamp" title="控制台读取时间（北京时间）"></time></div>
+              <div class="wan-strip"><span id="wan-state">WAN · 待采样</span></div>
               <div class="traffic-readings">
                 <div><span><i>↓</i> 下载</span><b id="net-down">—</b></div>
                 <div><span><i>↑</i> 上传</span><b id="net-up">—</b></div>
@@ -159,13 +162,13 @@
                 <div id="clients-ring" class="clients-ring" role="img" aria-label="终端数量待采样"><div><b id="clients-total">—</b><small>在线</small></div></div>
                 <dl class="client-legend"><div><dt>无线</dt><dd id="clients-wifi">—</dd></div><div><dt>有线</dt><dd id="clients-wired">—</dd></div><div><dt>未分类</dt><dd id="clients-other">—</dd></div></dl>
               </div>
-              <div class="resource-title"><h3>家庭存储</h3><small>NAS</small></div><div id="nas-meters"></div>
+              <div class="resource-title"><h3>家庭存储</h3><small id="nas-meta">NAS</small></div><div id="nas-meters"></div>
               <div class="fleet-head"><span>米家在线</span><b id="fleet-count">—</b></div><div id="fleet-strip" aria-hidden="true"></div>
             </section>
           </div>
           <section id="event-card" class="monitor-card event-card float-card" aria-labelledby="events-heading">
             <header class="monitor-head"><h2 id="events-heading"><i data-icon="terminal"></i>运行日志</h2>
-              <div class="log-controls"><select id="log-filter" aria-label="筛选运行日志"><option value="all">全部</option><option value="warn">告警</option><option value="CTRL">设备动作</option></select>
+              <div class="log-controls"><select id="log-filter" aria-label="筛选运行日志"><option value="all">全部</option><option value="warn">告警</option><option value="CTRL">设备动作</option><option value="CAR">车辆动态</option></select>
                 <button id="log-follow" type="button">暂停滚动</button></div>
             </header>
             <div id="log-scroll" tabindex="0" role="region" aria-label="运行日志记录"><ol id="log-lines"></ol></div>
@@ -216,6 +219,16 @@
               </table>
               <p id="empty-list" hidden>没有匹配的设备。</p>
             </div>
+          </section>
+
+          <section id="vehicle-panel" class="inspector float-card" aria-labelledby="vehicle-panel-title" hidden>
+            <div class="panel-top">
+              <h2 id="vehicle-panel-title" tabindex="-1"><i data-icon="car"></i>小鹏 P7</h2>
+              <button id="vehicle-focus" type="button" title="将镜头移近小鹏 P7" aria-label="车辆特写" disabled><i data-icon="frame"></i>特写</button>
+              <button id="vehicle-refresh" type="button" class="icon-btn" title="同步车况" aria-label="同步车况"><i data-icon="refresh"></i></button>
+              <button data-close-panel class="icon-btn" title="收起车况面板" aria-label="收起车况面板"><i data-icon="x"></i></button>
+            </div>
+            <div id="vehicle-body" class="vehicle-scroll panel-scroll"></div>
           </section>
         </div>
 
@@ -327,6 +340,22 @@
         <div class="settings-actions">
           <button id="settings-cancel" type="button" class="secondary">取消</button>
           <button id="settings-save" type="button" class="primary">保存并生效</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="monitor-settings-dialog" aria-labelledby="monitor-settings-title" closedby="any">
+      <div class="dialog-head">
+        <h2 id="monitor-settings-title">家庭网络监测设置</h2>
+        <form method="dialog"><button class="icon-btn" aria-label="关闭" autofocus><i data-icon="x"></i></button></form>
+      </div>
+      <p class="settings-lead">选择要用于左侧「家庭网络」与「接入终端」监测的小米路由器，自动采集实时上下行速率、在线状态及联网设备数。</p>
+      <div id="monitor-settings-status" class="settings-status" role="status"></div>
+      <div id="monitor-router-list" class="settings-list panel-scroll"></div>
+      <div class="settings-foot">
+        <button id="monitor-settings-sync" type="button" class="secondary"><i data-icon="refresh"></i><span>同步路由器列表</span></button>
+        <div class="settings-actions">
+          <button id="monitor-settings-cancel" type="button" class="secondary">取消</button>
+          <button id="monitor-settings-save" type="button" class="primary">保存并生效</button>
         </div>
       </div>
     </dialog>

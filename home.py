@@ -425,8 +425,10 @@ class Assistant:
 
 
 class Household:
-    def __init__(self, adapter):
+    def __init__(self, adapter, nas=None, vehicle=None):
         self.adapter = adapter
+        self.nas = nas
+        self.vehicle = vehicle
         self.lock = Lock()
         self.monitor = Monitor(adapter.mode, getattr(adapter, "monitor_config", {}))
 
@@ -443,7 +445,17 @@ class Household:
                     states = {k: unavailable(d, k in bound) for k, d in SLOTS.items()}
                 error = str(exc)
             now = time.time()
-            return {
+            if getattr(self.adapter, "provider", "") == "mijia" and self.adapter.monitor_config != self.monitor.config:
+                self.monitor.reconfigure(self.adapter.monitor_config)
+            nas_snap = self.nas.snapshot() if (self.adapter.mode == "live" and self.nas is not None) else None
+            extra_vols = nas_snap.get("volumes") if isinstance(nas_snap, dict) else None
+            monitor_snap = self.monitor.snapshot(getattr(self.adapter, "monitor_rows", {}), error, now, extra_volumes=extra_vols)
+            if isinstance(nas_snap, dict) and nas_snap.get("meta"):
+                monitor_snap["nas"] = dict(nas_snap["meta"])
+            router = getattr(self.adapter, "monitor_router", None)
+            if router is not None:
+                monitor_snap["router"] = dict(router)
+            snap = {
                 "mode": self.adapter.mode,
                 "provider": getattr(self.adapter, "provider", self.adapter.mode),
                 "connected": not error,
@@ -451,8 +463,11 @@ class Household:
                 "devices": list(states.values()),
                 "scenes": SCENES,
                 "synced": now,
-                "monitor": self.monitor.snapshot(getattr(self.adapter, "monitor_rows", {}), error, now),
+                "monitor": monitor_snap,
             }
+            if self.vehicle is not None:
+                snap["vehicle"] = self.vehicle.summary()
+            return snap
 
     def run(self, steps):
         with self.lock:
@@ -553,4 +568,47 @@ class Household:
         with self.lock:
             result = self._require_mijia().update_device_pin(device_id, **kwargs)
             self.monitor.log("SYS", "info", f"已更新设备沙盘标签 · {device_id}")
+            return result
+
+    def mijia_monitor_settings(self):
+        with self.lock:
+            return self._require_mijia().get_monitor_settings()
+
+    def mijia_save_monitor(self, router_did):
+        with self.lock:
+            adapter = self._require_mijia()
+            result = adapter.save_monitor_settings(router_did)
+            self.monitor.reconfigure(adapter.monitor_config)
+            router = getattr(adapter, "monitor_router", None)
+            if router:
+                self.monitor.log("SYS", "info", f"家庭网络已绑定小米路由器 · {router['name']}")
+            else:
+                self.monitor.log("SYS", "info", "家庭网络已解除路由器绑定")
+            return result
+
+    def record_vehicle(self, payload, *, default_source="manual"):
+        with self.lock:
+            if self.vehicle is None:
+                raise ControlError("车况中转槽位未启用")
+            snap = self.vehicle.record(payload, default_source=default_source)
+            parts = [snap["name"]]
+            if snap.get("soc") is not None:
+                parts.append(f"电量 {snap['soc']}%")
+            if snap.get("range_km") is not None:
+                parts.append(f"续航 {snap['range_km']} km")
+            if snap.get("charging") is True:
+                pw = f" {snap['charge_power_kw']} kW" if snap.get("charge_power_kw") is not None else ""
+                parts.append("充电中" + pw)
+            elif snap.get("charging") is False:
+                parts.append("未充电")
+            parts.append(snap.get("source_label") or default_source)
+            self.monitor.log("CAR", "info", " · ".join(parts), snap.get("received_at"))
+            return snap
+
+    def rotate_vehicle_token(self):
+        with self.lock:
+            if self.vehicle is None:
+                raise ControlError("车况中转槽位未启用")
+            result = self.vehicle.rotate_token()
+            self.monitor.log("SYS", "info", f"已轮换车况推送令牌 · {result['status'].get('prefix') or ''}")
             return result

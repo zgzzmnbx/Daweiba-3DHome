@@ -64,8 +64,8 @@ function pinValueText(device, devices) {
   return device.on === true ? '已开' : device.on === false ? '已关' : '在线';
 }
 
-export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, onLoss, onCat = () => {}) {
-  const [T, { OrbitControls }, { buildApartment, horizontalSurface, layerRise, lightBands }, { createInkPass }, { createExhibit }, { createAssemblyGuides }, { createSiameseCat }] = await Promise.all([
+export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, onLoss, onCat = () => {}, onVehicle = () => {}) {
+  const [T, { OrbitControls }, { buildApartment, horizontalSurface, layerRise, lightBands }, { createInkPass }, { createExhibit }, { createAssemblyGuides }, { createSiameseCat }, { createVehicle3D }] = await Promise.all([
     import('three'),
     import('./vendor/three/OrbitControls.js'),
     import('./model.js'),
@@ -73,6 +73,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     import('./exhibit.js'),
     import('./assembly.js'),
     import('./cat.js'),
+    import('./vehicle-3d.js'),
   ]);
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.setClearColor(0xf5f6f8, 0);
@@ -105,7 +106,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   sun.position.set(-3.4, 13.8, 10.2);
   sun.target.position.set(4.7, 0, 4.4);
   sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -8.5, right: 8.5, top: 8.5, bottom: -8.5, near: 0.2, far: 34 });
+  Object.assign(sun.shadow.camera, { left: -8.5, right: 13.5, top: 8.5, bottom: -8.5, near: 0.2, far: 36 });
   const shadowSize = window.matchMedia('(max-width: 600px)').matches ? 1024 : 2048;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.radius = 3;
@@ -127,6 +128,15 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   const exhibit = createExhibit(renderer);
   scene.add(exhibit.root);
   const guides = createAssemblyGuides(scene, labelLayer);
+  const vehicle3d = createVehicle3D({
+    lightBands,
+    onReady: () => {
+      renderer.shadowMap.needsUpdate = true;
+      redraw();
+    },
+  });
+  scene.add(vehicle3d.root);
+  await vehicle3d.ready.catch(() => {});
   let cat = null;
   try {
     cat = createSiameseCat({
@@ -173,6 +183,36 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
   let focusedDeviceId = null;
   let anchorPick = null;
   const devicePins = new Map();
+  const vehiclePinEl = document.createElement('button');
+  vehiclePinEl.className = 'device-pin vehicle-pin';
+  vehiclePinEl.type = 'button';
+  vehiclePinEl.hidden = true;
+  vehiclePinEl.setAttribute('aria-label', '查看小鹏 P7 车况');
+  vehiclePinEl.addEventListener('click', () => onVehicle());
+  labelLayer.append(vehiclePinEl);
+  let vehicleState = null;
+  let vehicleSelected = false;
+  function renderVehiclePin() {
+    const v = vehicleState;
+    let valText = '待对表';
+    if (v?.configured) {
+      const parts = [];
+      if (Number.isFinite(v.soc)) parts.push(v.soc + '%');
+      if (Number.isFinite(v.range_km)) parts.push(v.range_km + 'km');
+      valText = parts.join(' · ') || '已同步';
+    }
+    const bolt = v?.configured && v?.charging === true ? `<span class="pin-bolt" title="充电中">${icon('bolt')}</span>` : '';
+    vehiclePinEl.innerHTML =
+      `<span class="pin-icon">${icon('car')}</span>` +
+      `<span class="pin-name">小鹏 P7</span>` +
+      bolt +
+      `<span class="pin-val">${esc(valText)}</span>`;
+    vehiclePinEl.classList.toggle('on', Boolean(v?.configured && v?.charging === true));
+    vehiclePinEl.classList.toggle('stale', Boolean(v?.stale));
+    vehiclePinEl.classList.toggle('selected', vehicleSelected);
+    vehiclePinEl.title = `小鹏 P7 · ${valText}`;
+  }
+  renderVehiclePin();
   const leaderSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   leaderSvg.setAttribute('class', 'pin-leaders');
   leaderSvg.setAttribute('aria-hidden', 'true');
@@ -251,6 +291,27 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     }
     move(start);
   }
+  function focusVehicle() {
+    if (!shown) return;
+    stopTravel();
+    movingPose = false;
+    const from = control.target.clone(), offset = camera.position.clone().sub(from);
+    const destination = new T.Vector3(...vehicle3d.focusTarget);
+    const initialZoom = camera.zoom, targetZoom = 2.15, start = performance.now();
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 460;
+    function move(now) {
+      const progress = duration ? Math.min(1, (now - start) / duration) : 1;
+      const smooth = progress * progress * (3 - 2 * progress);
+      control.target.lerpVectors(from, destination, smooth);
+      camera.position.copy(control.target).add(offset);
+      camera.zoom = T.MathUtils.lerp(initialZoom, targetZoom, smooth);
+      camera.updateProjectionMatrix();
+      control.update();
+      redraw();
+      travelFrame = progress < 1 ? requestAnimationFrame(move) : 0;
+    }
+    move(start);
+  }
   function paint(now = performance.now()) {
     request = 0;
     if (!shown || document.hidden || width < 2 || height < 2) return;
@@ -259,7 +320,11 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     exhibit.reflect(scene, camera, width, height);
     renderer.render(scene, camera);
     ink.draw();
-    if (edit) { edit.project(width,height,safeArea); return; }
+    if (edit) {
+      vehiclePinEl.hidden = true;
+      edit.project(width,height,safeArea);
+      return;
+    }
     guides.project(spread, camera, width, height, safeArea);
     const mapObstacles = [];
     for (const room of rooms) {
@@ -403,6 +468,15 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       leaderSvg.innerHTML = segments.join('');
     }
     if (animateCat && cat?.isAnimating()) redraw();
+    projected.fromArray(vehicle3d.anchor).project(camera);
+    const vx = ((projected.x + 1) * width) / 2,
+      vy = ((1 - projected.y) * height) / 2;
+    const vHidden = !shown || edit || vx < 24 || vx > width - 24 || vy < 24 || vy > height - 16;
+    vehiclePinEl.hidden = vHidden;
+    if (!vHidden) {
+      vehiclePinEl.style.left = vx + 'px';
+      vehiclePinEl.style.top = (vy - (mode === 'top' ? 18 : 26)) + 'px';
+    }
   }
   function redraw() {
     if (!request && shown && !document.hidden) request = requestAnimationFrame(paint);
@@ -427,7 +501,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     if (!safeArea) return;
     const safe = safeArea;
     const vertical = (mode === 'top' ? 10.72 : fullWalls ? 11.4 : portraitAngle ? 11.9 : 10.45) + 5.35 * spread;
-    const horizontal = mode === 'top' ? 11.18 : portraitAngle ? 13.2 : 15.35;
+    const horizontal = mode === 'top' ? 13.5 : portraitAngle ? 14.8 : 16.5;
     const unit = Math.max(vertical / safe.height, horizontal / safe.width);
     const halfW = width * unit / 2, halfH = height * unit / 2;
     Object.assign(camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
@@ -614,6 +688,16 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       onPick?.(coords);
       return;
     }
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(
+      new T.Vector2((2 * (e.clientX - r.left)) / r.width - 1, 1 - (2 * (e.clientY - r.top)) / r.height),
+      camera,
+    );
+    if (vehicle3d.root.visible && ray.intersectObject(vehicle3d.pickTarget, true).length) {
+      onVehicle();
+      redraw();
+      return;
+    }
     if (cat?.root.visible && ray.intersectObject(cat.pickTarget, true).length) {
       onCat(cat.pet());
       redraw();
@@ -644,6 +728,9 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       stopTravel(); stopFold();
       mode = 'iso'; shown = true; fullWalls = false; editFrame = safe;
       cat?.setVisible(false);
+      vehicle3d.setVisible(false);
+      exhibit.setBayVisible(false);
+      vehiclePinEl.hidden = true;
       apartment.setFull(false); apartment.setEditing(true); setSpread(0);
       selectedSurface.visible = outline.visible = false;
       edit = createScene(apartment,mount,camera,redraw);
@@ -660,6 +747,8 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
       const current = edit; edit = null; current.dispose(); layout.unobserve(editFrame); editFrame = null;
       ({mode,shown,fullWalls,portraitAngle,assembledPose} = prior);
       cat?.setVisible(true);
+      vehicle3d.setVisible(true);
+      exhibit.setBayVisible(true);
       apartment.setEditing(false); apartment.setFull(fullWalls); setSpread(prior.spread);
       selectedSurface.visible = outline.visible = true; control.enableRotate = mode !== 'top';
       placeCamera(prior.pose,prior.pose,1); prior = null;
@@ -668,6 +757,20 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     select,
     reset,
     focusRoom,
+    focusVehicle,
+    updateVehicle(vehicle) {
+      vehicleState = vehicle || null;
+      vehicle3d.setTelemetry(vehicleState);
+      exhibit.setVehicleCharging(Boolean(vehicleState?.configured && vehicleState?.charging === true));
+      renderVehiclePin();
+      redraw();
+    },
+    setVehicleSelected(selected) {
+      vehicleSelected = Boolean(selected);
+      vehicle3d.setSelected(vehicleSelected);
+      vehiclePinEl.classList.toggle('selected', vehicleSelected);
+      redraw();
+    },
     setWeather(weather) {
       if (exhibit.setWeather(weather)) redraw();
     },
@@ -687,6 +790,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
     setFinish(style, night = false) {
       apartment.setFinish(style);
       apartment.setNight(night);
+      vehicle3d.setFinish(style, night);
       cat?.setFinish(style, night);
       ink.setFinish(style, night);
       exhibit.setNight(night);
@@ -734,6 +838,7 @@ export async function createViewer(mount, labelLayer, frame, onRoom, onDevice, o
         assembledPose = null;
         setSpread(0);
         labels.forEach(el => { el.hidden = true; });
+        vehiclePinEl.hidden = true;
       }
     },
     setSeparation(value) {

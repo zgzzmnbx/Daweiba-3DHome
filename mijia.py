@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -30,6 +31,29 @@ def _parse_anchor(raw, key):
             raise ValueError(f"槽位 {key} 的 anchor.{axis} 超出范围 ({lo}–{hi})")
         coords.append(round(float(val), 3))
     return coords
+
+
+def _extract_router_telemetry(props):
+    metrics = (props or {}).get("metrics") or {}
+    if not isinstance(metrics, dict):
+        return {}
+    out = {}
+    for mid, mspec in metrics.items():
+        if not isinstance(mspec, dict):
+            continue
+        siid, piid = mspec.get("siid"), mspec.get("piid")
+        if not (_is_pos_int(siid) and _is_pos_int(piid)):
+            continue
+        key_l = str(mid).lower()
+        lbl = str(mspec.get("label") or "")
+        unit = mspec.get("unit", "")
+        if "download" not in out and ("download_speed" in key_l or "下载" in lbl):
+            out["download"] = {"siid": siid, "piid": piid, "unit": unit or "B/s", "label": "下载速率"}
+        elif "upload" not in out and ("upload_speed" in key_l or "上传" in lbl):
+            out["upload"] = {"siid": siid, "piid": piid, "unit": unit or "B/s", "label": "上传速率"}
+        elif "clients" not in out and ("connected_device_number" in key_l or "在线设备" in lbl or "在线终端" in lbl):
+            out["clients"] = {"siid": siid, "piid": piid, "unit": "", "label": "在线终端"}
+    return out
 
 REQUIRED_AUTH_KEYS = ("ssecurity", "userId", "cUserId", "serviceToken")
 VALID_ROOMS = ("living", "dining", "entry", "kitchen", "bath", "study", "master", "bedroom", "balcony")
@@ -772,7 +796,7 @@ def _urn_info(urn):
 
 def _default_spec_fetcher(spec_type):
     url = f"{SPEC_URL}?type={urllib.parse.quote(spec_type, safe=':')}"
-    req = urllib.request.Request(url, headers={"User-Agent": "julong-a1/0.2.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "julong-a1/0.3.0"})
     with urllib.request.urlopen(req, timeout=8) as res:
         return json.load(res)
 
@@ -1678,6 +1702,7 @@ class MijiaDirect:
         client=None,
         map_path=None,
         catalog_path=None,
+        monitor_path=None,
         spec_cache_dir=None,
         spec_fetcher=None,
         cache_ttl=6.0,
@@ -1688,8 +1713,13 @@ class MijiaDirect:
         self.mapping = normalize_mapping(mapping, allow_empty=True)
         self.monitor_config = {}
         self.monitor_rows = {}
+        self.monitor_router_did = None
+        self.monitor_router = None
+        self._router_telemetry = {}
+        self._prop_cache_wall_time = None
         self.map_path = Path(map_path) if map_path else None
         self.catalog_path = Path(catalog_path) if catalog_path else None
+        self.monitor_path = Path(monitor_path) if monitor_path else None
         self.spec_cache_dir = Path(spec_cache_dir) if spec_cache_dir else None
         self._spec_fetcher = spec_fetcher
         self.cache_ttl = float(cache_ttl)
@@ -1700,6 +1730,104 @@ class MijiaDirect:
         self._prop_cache = None
         self._catalog = None
         self.client = client if client is not None else _load_mijia_client(auth_path)
+        self._load_monitor_binding()
+
+    def _load_disk_catalog(self):
+        if self._catalog is not None:
+            return self._catalog
+        if self.catalog_path and self.catalog_path.is_file():
+            try:
+                loaded = json.loads(self.catalog_path.read_text(encoding="utf-8-sig"))
+                if isinstance(loaded, dict) and isinstance(loaded.get("catalog"), list):
+                    self._catalog = loaded
+                    return loaded
+            except (OSError, ValueError):
+                pass
+        return None
+
+    def _router_candidates(self, allow_cloud=False):
+        doc = self._load_or_sync_catalog() if allow_cloud else self._load_disk_catalog()
+        device_idx = self._device_cache[1] if self._device_cache is not None else {}
+        by_did = {}
+        for raw in (doc or {}).get("catalog", []):
+            if not raw.get("supported") or raw.get("kind") != "router":
+                continue
+            did = raw.get("did")
+            telemetry = _extract_router_telemetry(raw.get("props"))
+            if not did or not telemetry:
+                continue
+            live_dev = device_idx.get(did)
+            caps = [telemetry[k]["label"] for k in ("download", "upload", "clients") if k in telemetry]
+            by_did[did] = {
+                "did": did,
+                "name": raw.get("device_name") or raw.get("default_name") or did,
+                "model": raw.get("model", ""),
+                "home": raw.get("home", ""),
+                "mijia_room": raw.get("mijia_room", ""),
+                "online": bool(live_dev.get("isOnline")) if isinstance(live_dev, dict) else bool(raw.get("online")),
+                "caps": caps,
+                "_telemetry": telemetry,
+            }
+        for entry in self.mapping.values():
+            if entry.get("kind") != "router":
+                continue
+            did = entry["did"]
+            if did in by_did:
+                continue
+            telemetry = _extract_router_telemetry(entry.get("props"))
+            if not telemetry:
+                continue
+            live_dev = device_idx.get(did)
+            caps = [telemetry[k]["label"] for k in ("download", "upload", "clients") if k in telemetry]
+            by_did[did] = {
+                "did": did,
+                "name": entry.get("device_name") or entry.get("name") or did,
+                "model": entry.get("model", ""),
+                "home": "",
+                "mijia_room": ROOM_LABELS.get(entry.get("room"), entry.get("room", "")),
+                "online": bool(live_dev.get("isOnline")) if isinstance(live_dev, dict) else True,
+                "caps": caps,
+                "_telemetry": telemetry,
+            }
+        return sorted(by_did.values(), key=lambda r: (not r["online"], str(r["name"])))
+
+    def _sync_router_monitor_config(self, allow_cloud=False):
+        if not self.monitor_router_did:
+            self.monitor_config = {}
+            self.monitor_rows = {}
+            self.monitor_router = None
+            self._router_telemetry = {}
+            return
+        match = next(
+            (r for r in self._router_candidates(allow_cloud=allow_cloud) if r["did"] == self.monitor_router_did),
+            None,
+        )
+        if not match:
+            self.monitor_config = {}
+            self.monitor_rows = {}
+            self.monitor_router = None
+            self._router_telemetry = {}
+            return
+        self._router_telemetry = dict(match["_telemetry"])
+        self.monitor_router = {"did": match["did"], "name": match["name"], "model": match["model"]}
+        cfg = {"wan": "binary_sensor.mijia_router_wan"}
+        for key in ("download", "upload", "clients"):
+            if key in self._router_telemetry:
+                cfg[key] = f"sensor.mijia_router_{key}"
+        self.monitor_config = cfg
+
+    def _load_monitor_binding(self):
+        if not self.monitor_path or not self.monitor_path.is_file():
+            return
+        try:
+            loaded = json.loads(self.monitor_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return
+        if isinstance(loaded, dict):
+            did = loaded.get("router_did")
+            if isinstance(did, str) and did.strip():
+                self.monitor_router_did = did.strip()
+                self._sync_router_monitor_config(allow_cloud=False)
 
     def _call_api(self, fn, *args, **kwargs):
         try:
@@ -1768,6 +1896,8 @@ class MijiaDirect:
             raise ControlError("米家返回的设备列表格式有误")
         index = {d["did"]: d for d in devices if isinstance(d, dict) and isinstance(d.get("did"), str)}
         missing = any(entry["did"] not in index for entry in self.mapping.values())
+        if self.monitor_router_did and self.monitor_router_did not in index:
+            missing = True
         if missing and hasattr(self.client, "get_shared_devices_list"):
             shared = self._call_api(self.client.get_shared_devices_list)
             if isinstance(shared, list):
@@ -1872,7 +2002,7 @@ class MijiaDirect:
                 params.append({"did": did, "siid": spec["siid"], "piid": spec["piid"]})
         return params
 
-    def _prop_index(self, online_keys):
+    def _prop_index(self, online_keys, extra_params=None):
         now = self._clock()
         if (
             self._prop_cache is not None
@@ -1881,8 +2011,17 @@ class MijiaDirect:
         ):
             return self._prop_cache[1]
 
-        rows = self._fetch_props(self._read_params_for_keys(online_keys))
+        params = self._read_params_for_keys(online_keys)
+        if extra_params:
+            seen = {(p["did"], p["siid"], p["piid"]) for p in params}
+            for p in extra_params:
+                ep = (p["did"], p["siid"], p["piid"])
+                if ep not in seen:
+                    seen.add(ep)
+                    params.append(p)
+        rows = self._fetch_props(params)
         self._prop_cache = (now, rows)
+        self._prop_cache_wall_time = time.time()
         return rows
 
     def _attach_runtime_extras(self, d, did, props, prop_rows):
@@ -2088,6 +2227,46 @@ class MijiaDirect:
 
         return d
 
+    def _update_monitor_rows(self, devices, prop_rows):
+        if not self.monitor_router_did:
+            self.monitor_rows = {}
+            return
+        if not self.monitor_config:
+            self._sync_router_monitor_config(allow_cloud=False)
+        if not self.monitor_config:
+            self.monitor_rows = {}
+            return
+        did = self.monitor_router_did
+        router_dev = devices.get(did)
+        is_online = bool(router_dev and router_dev.get("isOnline"))
+        if isinstance(router_dev, dict) and isinstance(router_dev.get("name"), str) and router_dev["name"].strip():
+            if self.monitor_router is not None:
+                self.monitor_router["name"] = router_dev["name"].strip()
+        rows = {self.monitor_config["wan"]: {"state": "on" if is_online else "off"}}
+        if is_online:
+            poll_now = self._prop_cache_wall_time or time.time()
+            for key, spec in self._router_telemetry.items():
+                entity_id = self.monitor_config.get(key)
+                if not entity_id:
+                    continue
+                row = prop_rows.get((did, spec["siid"], spec["piid"]))
+                if not row or row.get("code", 0) != 0:
+                    continue
+                val = row.get("value")
+                if not number(val):
+                    continue
+                raw_ts = row.get("updateTime")
+                if number(raw_ts) and -5 <= poll_now - float(raw_ts) <= 150:
+                    stamp = float(raw_ts)
+                else:
+                    stamp = poll_now
+                rows[entity_id] = {
+                    "state": str(val),
+                    "attributes": {"unit_of_measurement": spec.get("unit", "")},
+                    "last_reported": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+                }
+        self.monitor_rows = rows
+
     def states(self):
         self._ensure_auth()
         devices = self._device_index()
@@ -2096,7 +2275,16 @@ class MijiaDirect:
             for key, entry in self.mapping.items()
             if (dev := devices.get(entry["did"])) is not None and bool(dev.get("isOnline"))
         ]
-        prop_rows = self._prop_index(online_keys)
+        router_params = []
+        if self.monitor_router_did:
+            if not self._router_telemetry:
+                self._sync_router_monitor_config(allow_cloud=False)
+            router_dev = devices.get(self.monitor_router_did)
+            if router_dev and router_dev.get("isOnline"):
+                for spec in self._router_telemetry.values():
+                    router_params.append({"did": self.monitor_router_did, "siid": spec["siid"], "piid": spec["piid"]})
+        prop_rows = self._prop_index(online_keys, extra_params=router_params)
+        self._update_monitor_rows(devices, prop_rows)
 
         result = {}
         for key, slot in SLOTS.items():
@@ -2217,7 +2405,35 @@ class MijiaDirect:
 
     def sync_catalog(self):
         self._refresh_catalog()
+        if self.monitor_router_did:
+            self._sync_router_monitor_config(allow_cloud=False)
         return self.get_settings()
+
+    def get_monitor_settings(self):
+        candidates = self._router_candidates(allow_cloud=True)
+        routers = [{k: v for k, v in r.items() if k != "_telemetry"} for r in candidates]
+        return {
+            "router_did": self.monitor_router_did or "",
+            "routers": routers,
+        }
+
+    def save_monitor_settings(self, router_did):
+        if router_did is None:
+            clean_did = ""
+        elif isinstance(router_did, str):
+            clean_did = router_did.strip()
+        else:
+            raise ValueError("router_did 必须为字符串或空值")
+        if clean_did:
+            candidates = self._router_candidates(allow_cloud=True)
+            if not any(r["did"] == clean_did for r in candidates):
+                raise ValueError("未找到可用的小米路由器")
+        self.monitor_router_did = clean_did or None
+        self._sync_router_monitor_config(allow_cloud=False)
+        self._prop_cache = None
+        if self.monitor_path is not None:
+            _atomic_write_json(self.monitor_path, {"router_did": self.monitor_router_did or ""})
+        return {"ok": True, **self.get_monitor_settings()}
 
     def save_mappings(self, items):
         if not isinstance(items, list):

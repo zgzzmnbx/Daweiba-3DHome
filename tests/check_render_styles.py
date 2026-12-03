@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from home import Demo
 from outdoor import Outdoor
-from server import make_server
+from server import VERSION, make_server
 from test_household import serve
 from test_outdoor import disconnected
 
@@ -162,7 +162,7 @@ def check_workspace(browser, origin):
     page.get_by_role("button", name="净览沙盘").click()
     expect(page.locator(".dock")).to_be_hidden()
     expect(page.locator("#labels")).to_be_hidden()
-    expect(page.locator(".app-version")).to_have_text("v0.2.1")
+    expect(page.locator(".app-version")).to_have_text("v" + VERSION)
     page.keyboard.press("Escape")
     expect(page.locator("#scenes")).to_be_visible()
     expect(page.locator("#clean-enter")).to_be_focused()

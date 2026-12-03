@@ -172,6 +172,7 @@ RAW_SPECS = {
         "services": [
             {"iid": 2, "type": "urn:miot-spec-v2:service:router:00007864:xiaomi-rd08:1", "properties": [
                 {"iid": 1, "type": "urn:miot-spec-v2:property:download-speed:0000009E:xiaomi-rd08:1", "format": "uint32", "access": ["read"]},
+                {"iid": 2, "type": "urn:miot-spec-v2:property:upload-speed:0000009F:xiaomi-rd08:1", "format": "uint32", "access": ["read"]},
                 {"iid": 3, "type": "urn:miot-spec-v2:property:connected-device-number:000000A0:xiaomi-rd08:1", "format": "uint16", "access": ["read"]},
                 {"iid": 20, "type": "urn:miot-spec-v2:property:connect-device-ids:000000FE:xiaomi-rd08:1", "format": "string", "access": ["read"]},
             ]},
@@ -314,6 +315,7 @@ class FakeMijiaClient:
             ("blt.3.1j", 2, 1003): 94,
             ("blt.3.1j", 3, 1020): 0,
             ("772568669", 2, 1): 123456,
+            ("772568669", 2, 2): 65432,
             ("772568669", 2, 3): 12,
             ("772568669", 5, 1): True,
             ("327760570", 2, 1): 40,
@@ -1356,13 +1358,72 @@ class MijiaAdapterTests(unittest.TestCase):
                 self.assertEqual(bad.exception.code, 400)
                 bad.exception.close()
 
-        # Non-mijia Demo mode rejects /api/mijia/pin with 404
+        # Non-mijia Demo mode rejects /api/mijia/pin and /api/mijia/monitor with 404
         from home import Demo
         with tempfile.TemporaryDirectory() as tmp2, serve(make_server(0, Demo(Path(tmp2) / "demo.db"))) as demo_url:
             with self.assertRaises(HTTPError) as not_mijia:
                 call(demo_url + "/api/mijia/pin", {"id": "living_light", "pin": True})
             self.assertEqual(not_mijia.exception.code, 404)
             not_mijia.exception.close()
+            with self.assertRaises(HTTPError) as not_mon:
+                call(demo_url + "/api/mijia/monitor")
+            self.assertEqual(not_mon.exception.code, 404)
+            not_mon.exception.close()
+
+    def test_mijia_router_monitor_binding_and_telemetry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            map_path = tmp_dir / "mijia.json"
+            catalog_path = tmp_dir / "mijia-catalog.json"
+            monitor_path = tmp_dir / "mijia-monitor.json"
+            # Intentionally map only the light so the router telemetry proves it works even when unmapped
+            light_only = {"living_light": dict(BASE_MAPPING["living_light"])}
+            adapter = MijiaDirect(
+                "unused.json",
+                light_only,
+                client=self.client,
+                map_path=map_path,
+                catalog_path=catalog_path,
+                monitor_path=monitor_path,
+                spec_cache_dir=tmp_dir / "specs",
+                spec_fetcher=lambda st: RAW_SPECS[st],
+                cache_ttl=0,
+                device_list_ttl=0,
+                sleep_fn=lambda _: None,
+            )
+            with serve(make_server(0, adapter)) as url:
+                listed = call(url + "/api/mijia/monitor")
+                self.assertEqual(listed["router_did"], "")
+                router = next(r for r in listed["routers"] if r["did"] == "772568669")
+                self.assertEqual(router["name"], "Xiaomi_sm")
+                self.assertIn("下载速率", router["caps"])
+                self.assertIn("上传速率", router["caps"])
+                self.assertIn("在线终端", router["caps"])
+
+                saved = call(url + "/api/mijia/monitor", {"router_did": "772568669"})
+                self.assertTrue(saved["ok"])
+                self.assertEqual(saved["router_did"], "772568669")
+                self.assertEqual(json.loads(monitor_path.read_text(encoding="utf-8"))["router_did"], "772568669")
+
+                snap = call(url + "/api/home")["monitor"]
+                self.assertTrue(snap["configured"])
+                self.assertEqual(snap["wan"], "online")
+                self.assertEqual(snap["router"]["name"], "Xiaomi_sm")
+                self.assertAlmostEqual(snap["download"], round(123456 * 8e-6, 4), places=4)
+                self.assertAlmostEqual(snap["upload"], round(65432 * 8e-6, 4), places=4)
+                self.assertEqual(snap["clients"]["total"], 12)
+
+                unbound = call(url + "/api/mijia/monitor", {"router_did": ""})
+                self.assertEqual(unbound["router_did"], "")
+                snap_after = call(url + "/api/home")["monitor"]
+                self.assertFalse(snap_after["configured"])
+                self.assertEqual(snap_after["wan"], "unbound")
+                self.assertIsNone(snap_after.get("router"))
+
+                with self.assertRaises(HTTPError) as bad_router:
+                    call(url + "/api/mijia/monitor", {"router_did": "nonexistent_router"})
+                self.assertEqual(bad_router.exception.code, 400)
+                bad_router.exception.close()
 
 
 if __name__ == "__main__":

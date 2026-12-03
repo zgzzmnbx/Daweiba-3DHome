@@ -2,22 +2,22 @@
 
 聚龙湾 A1 镜像户型的交互式 3D 沙盘。可以在不同房间查看智能家居、预览生活场景、试摆家具，并在同一页面查看家庭网络与存储。
 
-[**公网演示**](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [下一步待办](#下一步待办) · [配置实户](#实户接入) · [v0.2.1](https://github.com/zgzzmnbx/Daweiba-3DHome/tree/v0.2.1) · [更新记录](CHANGELOG.md)
+[**公网演示**](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [下一步待办](#下一步待办) · [配置实户](#实户接入) · [v0.4.2](CHANGELOG.md) · [更新记录](CHANGELOG.md)
 
 ![Daweiba 3DHome 夜景实拍。顶部是沙盘工具栏，中央是可旋转的镜像户型，左侧显示网络、家庭存储和运行日志，右侧是房间控制。](00-docs/01-验收/家庭运行监测.png)
 
 > [!NOTE]
-> 公网和家庭内网入口使用演示家庭，含 **9 个空间、16 个模拟设备槽位和 4 个生活场景**。真实设备接入及现场核验见下方待办。
+> 离线克隆后直接运行 `server.py --open` 可体验免登录演示家庭（含 **9 个空间、16 个模拟设备槽位和 4 个生活场景**）。4070 实户主机的本机、家庭内网、Tailscale 与公网入口已统一切换为 `--mijia --auth-file` 实户服务，启用入户密码鉴权与独立车况推送令牌。
 
 [装修试摆](https://118.196.107.182:1286/?mode=renovation&style=studio) · [爆炸视图](https://118.196.107.182:1286/?view=exploded&style=studio&time=night) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [赛博监测](https://118.196.107.182:1286/?theme=cyber&monitor=open&style=studio&time=night)
 
 ## 下一步待办
 
-- [ ] **接入米家**。绑定实户设备，在沙盘上操作并核对设备回读。
-- [ ] **接入路由器**。读取真实 WAN 状态、上下行流量和在线终端数。
-- [ ] **接入 NAS**。接入群晖与威联通，核对各存储卷的容量读数。
+- [x] **米家实户直连与统一鉴权**。已完成米家账号设备目录同步、全属性控制面板、3D 赛博设备标签锚点与入户密码鉴权，按需补齐现场点位核量。
+- [x] **小米路由器与群晖 NAS 实时监测**。已接入小米路由器 WAN 状态、上下行速率与在线终端数，以及群晖 DS220j 各存储卷与外接 USB 容量监测（威联通按需补接）。
+- [x] **小鹏新 P7 3D 联动、车况中转槽位与安卓桥接**。已完成入户侧 1:1 星瀚绿 E29 联动、`vehicle.py` 作用域令牌中转与自研零依赖安卓 App「小鹏信息桥接」（`v0.1.1`）实车打通；后续可按需迁至共享副账号旧机常驻。
 
-[查看实户接入的验收标准](00-docs/00-PRD/02-当前版本计划.md#下一步待办)
+[查看实户接入与验收标准](00-docs/00-PRD/02-当前版本计划.md#下一步待办)
 
 ## 快速开始
 
@@ -81,6 +81,13 @@ cd Daweiba-3DHome
 
 节日倒计时在北京时间零点更新。传统节日取自香港天文台的公历农历对照表。假期和调休补班按国务院公告整理的年度日历每日同步，卡片可打开公告原文。离线时沿用上次成功记录，也可读取随附的 2026、2027 年放假安排。[天文台对照表](https://www.hko.gov.hk/tc/gts/time/conversion.htm) · [年度日历](https://github.com/NateScarlet/holiday-cn) · [日历数据许可](config/holidays/LICENSE)
 
+## 小鹏新 P7 车家联动与小鹏信息桥接
+
+在沙盘入户侧扩展配套车位展台并停放 **1:1 星瀚绿小鹏新 P7（E29）** 轻量化模型（[车体模型](web/assets/xpeng-p7-e29.glb) · [导出脚本](tools/export_p7_asset.py)），联动白模 / 精装切换、夜景前后灯带与充电呼吸、雨夜展台倒影及降雪效果；点击车身或悬浮车况标签可查看车况详情与特写。
+
+- **固定车况中转槽位（[vehicle.py](vehicle.py)）**：提供 `/api/vehicle`（别名 `/api/vehicle/telemetry`）持久化接口，支持结构化 JSON 与中文通知文本双格式解析，保留最近历史与差值并记入左侧 `CAR` 运行日志；独立加盐哈希 `X-Vehicle-Token` 严格限于 `/api/vehicle*` 读写，不可访问米家控制与入户设定，并内置时间戳防倒退与连续重复去重保护（`v0.4.2`）。
+- **零依赖安卓 App「小鹏信息桥接」（[android-bridge/](android-bridge/)，`v0.1.1`）**：基于官方 Android 35 SDK 原生 `AppWidgetHost` + `NotificationListenerService` 实现，**无需无障碍权限**、无第三方依赖。仅监听小鹏 App（`com.xiaopeng.mycarinfo`）且主动跳过车牌号节点，读取桌面小组件明文电量（`charge_soc`）、续航（`odometer_info`）、更新时间戳（`calender`）及蓝牙锁车/充电通知后直推 `/api/vehicle`。默认零高频轮询，App 内支持自设 **主动刷新频率**（默认关闭，可选 30 分钟–4 小时）与 **自动上报间隔**（默认 30 分钟，可选有变化即报–2 小时）。本地一键编译签名：`powershell -ExecutionPolicy Bypass -File .\android-bridge\build_apk.ps1`。
+
 ## 实户接入
 
 实户通过本机服务连接 **Home Assistant（HA）**。米家通过设备映射接入，路由器和 NAS 通过只读监测映射接入。
@@ -112,16 +119,25 @@ cd Daweiba-3DHome
 
 在 HA 取得路由器或 NAS 的传感器实体后，将映射示例复制到 `local/monitor.json`，替换为真实实体 ID，并删除缺少的指标。本机使用上方的 HA 地址、令牌和 `--live` 启动方式。仅查看路由器或 NAS 时，可单独配置监测映射。可用 `JULONG_MONITOR_MAP` 指定其他位置。[只读监测映射示例](config/monitor.example.json)
 
+### 接入小鹏 P7 车况中转槽位
+
+4070 实户服务通过 [vehicle.py](vehicle.py) 在 `local/vehicle.sqlite3` 持久化真实读数并标示采样时间与过期状态（超过 24 小时标记过期），具体协议与安卓源码见上方「[小鹏新 P7 车家联动与小鹏信息桥接](#小鹏新-p7-车家联动与小鹏信息桥接)」：
+
+1. **快速实车对表**：打开顶部工具栏或悬浮车标进入小鹏 P7 车况面板，在「快速实车对表」填入原车仪表电量 `%` 与续航 `km` 即可校准基线。
+2. **手机端接入（小鹏信息桥接 / 独立令牌）**：在车况面板「配置接入」生成独立推送令牌（磁盘仅在 `local/vehicle-token.json` 保存加盐哈希；命令行可执行 `py -3 vehicle.py --init-token local/vehicle-token.json`）。安装 `android-bridge/` 编译产出的「小鹏信息桥接」APK 后，依次点「绑定 4×2」→「去开启通知使用权」→ 粘贴令牌保存并点「立即同步」即可（支持公网 HTTPS / 局域网 / Tailscale 一键切换）。
+3. **第三方推送 / 共享副账号**：外部脚本或车内副机亦可在请求头携带 `Authorization: Bearer <令牌>` 或 `X-Vehicle-Token: <令牌>` 向 `/api/vehicle` 提交 JSON 或 `{"text": "...", "source": "phone_notify"}`。
+
 ## 开发与文档
 
 | 想了解 | 从这里开始 |
 | --- | --- |
 | 户型如何标定、镜像及布置设备点位 | [原始户型图](聚龙湾-A1-边户.png) · [米制平面数据](web/plan.js) · [产品 PRD](00-docs/00-PRD/01-产品总览PRD.md) |
 | 三渲二如何呈现材质、轮廓和房间受光 | [住宅模型](web/model.js) · [描线渲染](web/ink.js) · [房间照明](web/room-lights.js) |
-| 设备和场景如何接入 | [家庭状态与场景](home.py) · [本机 HTTP 服务](server.py) |
+| 设备、场景与车况中转如何接入 | [家庭状态与场景](home.py) · [本机 HTTP 服务](server.py) · [车况中转模块](vehicle.py) |
+| 小鹏手机端桥接与模型导出工具 | [小鹏信息桥接安卓工程](android-bridge/) · [P7 模型导出脚本](tools/export_p7_asset.py) |
 | 已交付功能与下一步规划 | [版本验收记录](00-docs/00-PRD/02-当前版本计划.md) · [家庭网络、双 NAS 与天气规划](00-docs/00-PRD/03-全屋设备与家庭状态沙盘PRD.md) · [大屏交互样稿](00-docs/00-PRD/04-赛博数字大屏样稿.html) |
 
-从项目根目录运行协议回归。测试使用临时数据库和模拟 Home Assistant 服务。
+从项目根目录运行协议回归（共 51 项单元测试）。测试使用临时数据库和模拟 Home Assistant 服务。
 
 ```bash
 python -m unittest discover -s tests -v
@@ -130,7 +146,7 @@ python -m unittest discover -s tests -v
 <details>
 <summary>浏览器回归与地面烘焙</summary>
 
-在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。`python tests/check_exploded.py` 验证分层、点选、右键平移和双指手势，`python tests/check_turntable.py` 验证定角巡转和房间特写，`python tests/check_outdoor.py` 验证天气与节日。`python tests/check_monitor.py` 验证动态图表、设备回执、日志滚动、断开与恢复、手机监测抽屉及实户缺测。镜像几何可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
+在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。`python tests/check_exploded.py` 验证分层、点选、右键平移和双指手势，`python tests/check_turntable.py` 验证定角巡转和房间特写，`python tests/check_outdoor.py` 验证天气与节日，`python tests/check_vehicle.py` 验证 E29 车体联动与车况面板，`python tests/check_monitor.py` 验证动态图表、设备回执、日志滚动、断开与恢复、手机监测抽屉及实户缺测。镜像几何可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
 
 墙高暂按 2.70 m、门高按 2.10 m 建模，家具及设备高度待现场核量。修改固定几何或铺装后，运行 `python tools/bake_surfaces.py --channel msedge`。烘焙器从 64 个方向计算地面遮蔽，生成 1024 × 1024 的白模贴图与 1536 × 1536 的精装贴图。
 

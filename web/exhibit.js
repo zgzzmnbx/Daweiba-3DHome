@@ -5,6 +5,10 @@ import { calibration } from './plan.js';
 const plateY = -0.309;
 const width = calibration.size[0] + 1.22, depth = calibration.size[1] + 1.26;
 const cx = calibration.size[0] / 2, cz = calibration.size[1] / 2;
+const bayMinX = 9.96, bayMaxX = 12.62;
+const bayW = bayMaxX - bayMinX, bayD = 6.20;
+const bayCx = (bayMinX + bayMaxX) / 2, bayCz = 4.85;
+const carCx = 11.30, carCz = 4.85;
 
 function scalePlate() {
   const canvas = document.createElement('canvas');
@@ -31,20 +35,76 @@ function scalePlate() {
   return scale;
 }
 
+function parkingLines() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 600;
+  const ctx = canvas.getContext('2d');
+  ctx.strokeStyle = 'rgba(212, 189, 144, 0.42)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([12, 10]);
+  ctx.strokeRect(18, 28, 220, 544);
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(212, 189, 144, 0.50)';
+  ctx.font = '600 18px Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('E29 · P7', 128, 558);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 4;
+  const plate = new T.Mesh(
+    new T.PlaneGeometry(bayW - 0.22, bayD - 0.28),
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+  );
+  plate.rotation.x = -Math.PI / 2;
+  plate.position.set(carCx, plateY + 0.004, carCz);
+  plate.raycast = () => {};
+  return plate;
+}
+
 export function createExhibit(renderer) {
   const root = new T.Group();
-  function tier(w, h, d, y, color, metalness, emissive) {
+  const bayGroup = new T.Group();
+  root.add(bayGroup);
+
+  function addTier(parent, w, h, d, x, y, z, color, metalness, emissive) {
     const material = new T.MeshStandardMaterial({ color, metalness, roughness: 0.48, emissive });
     const mesh = new T.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(0.05, h * 0.32)), material);
-    mesh.position.set(cx, y, cz);
+    mesh.position.set(x, y, z);
     mesh.receiveShadow = mesh.castShadow = true;
-    root.add(mesh);
+    parent.add(mesh);
   }
+  function tier(w, h, d, y, color, metalness, emissive) {
+    addTier(root, w, h, d, cx, y, cz, color, metalness, emissive);
+  }
+  function bayTier(w, h, d, y, color, metalness, emissive) {
+    addTier(bayGroup, w, h, d, bayCx, y, bayCz, color, metalness, emissive);
+  }
+
   tier(width - 0.16, 0.14, depth - 0.16, -0.637, 0x2b2831, 0.29, 0x11101a);
   tier(width + 0.025, 0.043, depth + 0.025, -0.549, 0xab8c65, 0.42, 0x40301e);
   tier(width, 0.20, depth, -0.43, 0x3b3d47, 0.32, 0x151622);
   tier(width - 0.04, 0.023, depth - 0.04, plateY - 0.0115, 0x575965, 0.22, 0x1c1e29);
   root.add(scalePlate());
+
+  bayTier(bayW - 0.16, 0.14, bayD - 0.16, -0.637, 0x2b2831, 0.29, 0x11101a);
+  bayTier(bayW + 0.02, 0.043, bayD + 0.02, -0.549, 0xab8c65, 0.42, 0x40301e);
+  bayTier(bayW, 0.20, bayD, -0.43, 0x3b3d47, 0.32, 0x151622);
+  bayTier(bayW - 0.04, 0.023, bayD - 0.04, plateY - 0.0115, 0x575965, 0.22, 0x1c1e29);
+  bayGroup.add(parkingLines());
+
+  const chargeRingMat = new T.MeshBasicMaterial({
+    color: 0x6b7180,
+    transparent: true,
+    opacity: 0.16,
+    side: T.DoubleSide,
+    depthWrite: false,
+  });
+  const chargeRing = new T.Mesh(new T.RingGeometry(0.92, 0.99, 48), chargeRingMat);
+  chargeRing.rotation.x = -Math.PI / 2;
+  chargeRing.position.set(carCx, plateY + 0.005, carCz);
+  chargeRing.raycast = () => {};
+  bayGroup.add(chargeRing);
 
   // Reflections are drawn only on the exposed upper plate. Refresh them when
   // the camera, house or light changes. Ambient rain never schedules WebGL frames.
@@ -91,6 +151,12 @@ export function createExhibit(renderer) {
   wet.visible = false;
   root.add(wet);
 
+  const wetBay = new T.Mesh(new T.PlaneGeometry(bayW - 0.12, bayD - 0.10), wetMaterial);
+  wetBay.rotation.x = -Math.PI / 2;
+  wetBay.position.set(bayCx, plateY + 0.002, bayCz);
+  wetBay.visible = false;
+  bayGroup.add(wetBay);
+
   // Only the exposed plinth collects snow; the cutaway's interior floors sit above it.
   const crust = new T.PlaneGeometry(width - 0.10, depth - 0.10, 46, 40);
   crust.rotateX(-Math.PI / 2);
@@ -102,25 +168,52 @@ export function createExhibit(renderer) {
     pos.setY(i, ruler ? 0 : .008 + drift * .014);
   }
   crust.computeVertexNormals();
-  const snow = new T.Mesh(crust, new T.MeshStandardMaterial({ color: 0xe1ebf1, roughness: .94, emissive: 0x283444 }));
+  const snowMat = new T.MeshStandardMaterial({ color: 0xe1ebf1, roughness: .94, emissive: 0x283444 });
+  const snow = new T.Mesh(crust, snowMat);
   snow.position.set(cx, plateY + .003, cz);
   snow.receiveShadow = true;
   snow.visible = false;
   root.add(snow);
+
+  const bayCrust = new T.PlaneGeometry(bayW - 0.12, bayD - 0.10, 14, 24);
+  bayCrust.rotateX(-Math.PI / 2);
+  const bayPos = bayCrust.attributes.position;
+  for (let i = 0; i < bayPos.count; i++) {
+    const x = bayPos.getX(i), z = bayPos.getZ(i);
+    const drift = (1 + Math.sin(.8 * x + .9 * z)) * (1 + Math.cos(1.4 * z - .5 * x));
+    bayPos.setY(i, .007 + drift * .011);
+  }
+  bayCrust.computeVertexNormals();
+  const snowBay = new T.Mesh(bayCrust, snowMat);
+  snowBay.position.set(bayCx, plateY + .003, bayCz);
+  snowBay.receiveShadow = true;
+  snowBay.visible = false;
+  bayGroup.add(snowBay);
+
   let weather = 'clear';
   const direction = new T.Vector3(), up = new T.Vector3(0, 1, 0);
   return {
     root,
+    setBayVisible(v) {
+      bayGroup.visible = Boolean(v);
+    },
+    setVehicleCharging(on) {
+      chargeRingMat.color.setHex(on ? 0x49edda : 0x6b7180);
+      chargeRingMat.opacity = on ? 0.58 : 0.16;
+    },
     setNight(on) {
       wetMaterial.uniforms.daylight.value = on ? 0 : 1;
-      snow.material.color.setHex(on ? 0xd9e4ef : 0xe1ebf1);
-      snow.material.emissive.setHex(on ? 0x667381 : 0x283444);
+      snowMat.color.setHex(on ? 0xd9e4ef : 0xe1ebf1);
+      snowMat.emissive.setHex(on ? 0x667381 : 0x283444);
     },
     setWeather(value) {
       if (weather === value) return false;
       weather = value;
-      wet.visible = value === 'rain' || value === 'mixed';
+      const isWet = value === 'rain' || value === 'mixed';
+      wet.visible = isWet;
+      wetBay.visible = isWet;
       snow.visible = value === 'snow';
+      snowBay.visible = value === 'snow';
       return true;
     },
     reflect(scene, camera, widthPx, heightPx) {
@@ -134,7 +227,7 @@ export function createExhibit(renderer) {
       mirrorCamera.lookAt(direction);
       mirrorCamera.updateMatrixWorld();
       projection.copy(bias).multiply(mirrorCamera.projectionMatrix).multiply(mirrorCamera.matrixWorldInverse);
-      // Layer 2 contains just the opaque apartment and its three lights, so the
+      // Layer 2 contains just the opaque apartment/vehicle and lights, so the
       // support, controls, ground shadows and reflection surface cannot reflect themselves.
       mirrorCamera.layers.set(2);
       const previous = renderer.getRenderTarget();

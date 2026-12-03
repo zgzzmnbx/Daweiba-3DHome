@@ -46,7 +46,23 @@ export function createOutdoor(changeSky, interaction) {
   const requested = new URLSearchParams(location.search).get('weather');
   let mode = modes.includes(requested) ? requested : 'live';
   let weather, calendar, calendarOffline = false, sky = 'clear';
-  let weatherTimer, calendarTimer, gettingWeather = false, gettingCalendar = false;
+  let weatherTimer, calendarTimer, autoHideTimer = 0, gettingWeather = false, gettingCalendar = false;
+
+  function cancelAutoHide() {
+    clearTimeout(autoHideTimer);
+    autoHideTimer = 0;
+  }
+  function hideCard() {
+    cancelAutoHide();
+    if (!card.hasAttribute('data-open')) return;
+    if ('hidePopover' in card) {
+      try { card.hidePopover(); } catch { toggle(false); }
+    } else toggle(false);
+  }
+  function scheduleAutoHide(ms = 2200) {
+    if (!card.hasAttribute('data-open') || autoHideTimer) return;
+    autoHideTimer = setTimeout(hideCard, ms);
+  }
 
   function appearance() {
     const current = weather?.current;
@@ -166,6 +182,7 @@ export function createOutdoor(changeSky, interaction) {
     card.style.setProperty('--weather-top', top + 'px');
   }
   function toggle(open) {
+    if (!open) cancelAutoHide();
     card.toggleAttribute('data-open', open);
     trigger.setAttribute('aria-expanded', String(open));
     if (open) placeCard();
@@ -176,13 +193,29 @@ export function createOutdoor(changeSky, interaction) {
   } else {
     trigger.addEventListener('click', () => toggle(!card.hasAttribute('data-open')));
     $('outdoor-close').addEventListener('click', () => { toggle(false); trigger.focus(); });
-    document.addEventListener('click', e => {
-      if (card.hasAttribute('data-open') && !card.contains(e.target) && !trigger.contains(e.target)) toggle(false);
-    });
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && card.hasAttribute('data-open')) { toggle(false); trigger.focus(); e.stopImmediatePropagation(); }
     }, true);
   }
+  window.addEventListener('pointerdown', e => {
+    if (card.hasAttribute('data-open') && !card.contains(e.target) && !trigger.contains(e.target)) hideCard();
+  }, { capture: true, passive: true });
+  window.addEventListener('wheel', e => {
+    if (card.hasAttribute('data-open') && !card.contains(e.target)) hideCard();
+  }, { capture: true, passive: true });
+  card.addEventListener('pointerenter', cancelAutoHide);
+  trigger.addEventListener('pointerenter', cancelAutoHide);
+  card.addEventListener('pointerleave', e => {
+    if (e.pointerType === 'mouse' && card.hasAttribute('data-open') && (!e.relatedTarget || !trigger.contains(e.relatedTarget))) {
+      scheduleAutoHide(2200);
+    }
+  });
+  window.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || !card.hasAttribute('data-open')) return;
+    if (card.contains(e.target) || trigger.contains(e.target)) cancelAutoHide();
+    else scheduleAutoHide(2200);
+  }, { passive: true });
+  window.addEventListener('blur', hideCard);
   window.addEventListener('resize', () => { if (card.hasAttribute('data-open')) placeCard(); });
   card.addEventListener('click', e => {
     const b = e.target.closest('[data-sky]');
@@ -202,5 +235,5 @@ export function createOutdoor(changeSky, interaction) {
   appearance();
   syncWeather();
   syncCalendar();
-  return { sky: () => sky };
+  return { sky: () => sky, close: hideCard };
 }

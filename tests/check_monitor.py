@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from home import Assistant, Demo
 from outdoor import Outdoor
-from server import make_server
+from server import VERSION, make_server
 from test_household import FakeHA, serve
 from test_outdoor import disconnected
 
@@ -107,7 +107,7 @@ def desktop(browser, origin):
     expect(page.locator("#monitor-toggle")).to_be_visible()
     page.locator("#monitor-toggle").click()
     expect(page.locator("#log-scroll")).to_be_visible()
-    expect(page.locator(".app-version")).to_contain_text("0.2.1")
+    expect(page.locator(".app-version")).to_contain_text(VERSION)
     page.set_viewport_size({"width": 1160, "height": 650})
     page.locator("#monitor-close").click()
     page.locator("#monitor-toggle").click()
