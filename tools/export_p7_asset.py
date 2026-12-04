@@ -3,12 +3,14 @@
 Run from the Julongwan root without modifying the source .blend file:
   "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe" -b ^
     "D:\\Code-4070-Tail\\261128-【3D】小鹏P7\\model\\P7-E29.blend" ^
-    --python-exit-code 1 -P tools\\export_p7_asset.py
+    --python-exit-code 1 -P tools\\export_p7_asset.py -- --wheels cross
 """
 
 from __future__ import annotations
 
+import argparse
 import math
+import sys
 from pathlib import Path
 
 import bmesh
@@ -17,6 +19,7 @@ from mathutils import Matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_PATH = ROOT / "web" / "assets" / "xpeng-p7-e29.glb"
+WHEEL_STYLES = ("stock", "cross")
 
 MATERIAL_BUCKETS = {
     "01 · E29 | multicoat body paint": "p7_body_paint",
@@ -29,19 +32,23 @@ MATERIAL_BUCKETS = {
     "19 · Tail light | ruby": "p7_lamp_rear",
     "24 · Taillamp | passive ruby lens": "p7_lamp_rear",
     "07 · Carbon black rubber": "p7_rubber",
+    "08 · Raised tire lettering compound": "p7_rubber",
+    "Wheel | pearl white machined face": "p7_wheel_white",
+    "11 · Forged wheel | anthracite": "p7_wheel_dark",
+    "Wheel | silver root facets": "p7_alloy",
     "10 · Diamond cut alloy": "p7_alloy",
-    "11 · Forged wheel | anthracite": "p7_alloy",
-    "12 · Grey cast iron": "p7_alloy",
     "20 · Brushed bright emblem": "p7_alloy",
     "09 · Silvered mirror": "p7_alloy",
     "14 · Performance orange": "p7_caliper",
     "05 · Satin graphite": "p7_trim",
     "06 · Panel lines and seals": "p7_trim",
+    "12 · Grey cast iron": "p7_trim",
     "15 · Black chrome": "p7_trim",
     "16 · Optical smoked lens": "p7_trim",
     "23 · Glazing | enamel frit": "p7_trim",
     "25 · Tailgate | dark titanium": "p7_trim",
     "21 · Cabin | mineral grey": "p7_cabin",
+    "22 · Centre display": "p7_cabin",
 }
 
 BUCKET_STYLES = {
@@ -50,6 +57,8 @@ BUCKET_STYLES = {
     "p7_lamp_front": {"color": (0.94, 0.96, 1.0, 1.0), "metallic": 0.0, "roughness": 0.18, "alpha": 1.0},
     "p7_lamp_rear": {"color": (0.78, 0.06, 0.08, 1.0), "metallic": 0.0, "roughness": 0.2, "alpha": 1.0},
     "p7_rubber": {"color": (0.04, 0.042, 0.048, 1.0), "metallic": 0.0, "roughness": 0.82, "alpha": 1.0},
+    "p7_wheel_white": {"color": (0.86, 0.88, 0.90, 1.0), "metallic": 0.25, "roughness": 0.26, "alpha": 1.0},
+    "p7_wheel_dark": {"color": (0.015, 0.018, 0.022, 1.0), "metallic": 0.72, "roughness": 0.25, "alpha": 1.0},
     "p7_alloy": {"color": (0.58, 0.61, 0.65, 1.0), "metallic": 0.86, "roughness": 0.28, "alpha": 1.0},
     "p7_caliper": {"color": (0.86, 0.24, 0.03, 1.0), "metallic": 0.25, "roughness": 0.34, "alpha": 1.0},
     "p7_trim": {"color": (0.08, 0.085, 0.095, 1.0), "metallic": 0.32, "roughness": 0.42, "alpha": 1.0},
@@ -57,14 +66,22 @@ BUCKET_STYLES = {
 }
 
 DECIMATE_RATIOS = {
-    "p7_body_paint": 0.075,
-    "p7_trim": 0.065,
-    "p7_alloy": 0.15,
-    "p7_glass": 0.13,
-    "p7_rubber": 0.18,
-    "p7_lamp_rear": 0.36,
+    "p7_body_paint": 0.28,
+    "p7_trim": 0.35,
+    "p7_wheel_dark": 0.50,
+    "p7_alloy": 0.45,
+    "p7_glass": 0.25,
+    "p7_rubber": 0.22,
+    "p7_lamp_rear": 0.45,
     "p7_cabin": 0.50,
 }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Export semantic XPeng P7 (E29) GLB")
+    parser.add_argument("--wheels", choices=WHEEL_STYLES, default="cross")
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    return parser.parse_args(argv)
 
 
 def make_material(name: str, spec: dict) -> bpy.types.Material:
@@ -82,24 +99,33 @@ def make_material(name: str, spec: dict) -> bpy.types.Material:
 
 
 def main() -> None:
+    args = parse_args()
+    wheel_style = args.wheels
+
     src_col = bpy.data.collections.get("P7 · E29")
     if src_col is None:
         raise RuntimeError("Missing 'P7 · E29' collection in source .blend")
 
     scene = bpy.context.scene
+    if "轮毂样式" in scene:
+        scene["轮毂样式"] = WHEEL_STYLES.index(wheel_style)
+        scene.update_tag()
+        bpy.context.view_layer.update()
     graph = bpy.context.evaluated_depsgraph_get()
     rot_z = Matrix.Rotation(math.pi / 2.0, 4, "Z")
 
     bucket_bms = {name: bmesh.new() for name in BUCKET_STYLES}
+    unmapped_materials: set[str] = set()
 
-    src_objs = [
-        obj
-        for obj in list(src_col.all_objects)
-        if not obj.hide_render and obj.type in ("MESH", "CURVE")
-    ]
+    src_objs = [obj for obj in list(src_col.all_objects) if obj.type in ("MESH", "CURVE")]
 
     for obj in src_objs:
         evaluated = obj.evaluated_get(graph)
+        if evaluated.hide_render:
+            continue
+        obj_wheel_style = obj.get("wheel_style")
+        if obj_wheel_style and obj_wheel_style != wheel_style:
+            continue
         mesh = evaluated.to_mesh()
         try:
             if not mesh.polygons:
@@ -114,6 +140,8 @@ def main() -> None:
                 bucket = MATERIAL_BUCKETS.get(mat_name)
                 if bucket:
                     by_bucket.setdefault(bucket, []).append(poly.index)
+                elif mat_name:
+                    unmapped_materials.add(mat_name)
 
             if not by_bucket:
                 continue
@@ -228,9 +256,14 @@ def main() -> None:
         export_yup=True,
     )
 
+    if unmapped_materials:
+        print(f"WARNING unmapped materials: {sorted(unmapped_materials)}")
     size_kb = OUT_PATH.stat().st_size / 1024.0
     dim = [round(max_co[i] - min_co[i], 3) for i in range(3)]
-    print(f"Exported {OUT_PATH} ({size_kb:.1f} KB), objects={len(created_objs)}, tris={total_tris}, size_bl={dim}")
+    print(
+        f"Exported {OUT_PATH} ({size_kb:.1f} KB), wheels={wheel_style}, "
+        f"objects={len(created_objs)}, tris={total_tris}, size_bl={dim}"
+    )
     for obj in created_objs:
         print(f"  - {obj.name}: {len(obj.data.polygons)} tris")
 

@@ -27,7 +27,7 @@ from vehicle import VehicleStore
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PROJECT_ID = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",

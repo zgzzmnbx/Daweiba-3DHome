@@ -2,7 +2,7 @@
 
 聚龙湾 A1 镜像户型的交互式 3D 沙盘。可以在不同房间查看智能家居、预览生活场景、试摆家具，并在同一页面查看家庭网络与存储。
 
-[**公网演示**](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [下一步待办](#下一步待办) · [配置实户](#实户接入) · [v0.4.2](CHANGELOG.md) · [更新记录](CHANGELOG.md)
+[**公网演示**](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [下一步待办](#下一步待办) · [配置实户](#实户接入) · [v0.4.3](CHANGELOG.md) · [更新记录](CHANGELOG.md)
 
 ![Daweiba 3DHome 夜景实拍。顶部是沙盘工具栏，中央是可旋转的镜像户型，左侧显示网络、家庭存储和运行日志，右侧是房间控制。](00-docs/01-验收/家庭运行监测.png)
 
@@ -83,7 +83,7 @@ cd Daweiba-3DHome
 
 ## 小鹏新 P7 车家联动与小鹏信息桥接
 
-在沙盘入户侧扩展配套车位展台并停放 **1:1 星瀚绿小鹏新 P7（E29）** 轻量化模型（[车体模型](web/assets/xpeng-p7-e29.glb) · [导出脚本](tools/export_p7_asset.py)），联动白模 / 精装切换、夜景前后灯带与充电呼吸、雨夜展台倒影及降雪效果；点击车身或悬浮车况标签可查看车况详情与特写。
+在沙盘入户侧扩展配套车位展台并停放 **1:1 星瀚绿小鹏新 P7（E29）** 轻量化模型（已同步 v0.5.5 车身与白色十字轮毂，[车体模型](web/assets/xpeng-p7-e29.glb) · [导出脚本](tools/export_p7_asset.py)），联动白模 / 精装切换、夜景前后灯带与充电呼吸、雨夜展台倒影及降雪效果；点击车身或悬浮车况标签可查看车况详情与特写。
 
 - **固定车况中转槽位（[vehicle.py](vehicle.py)）**：提供 `/api/vehicle`（别名 `/api/vehicle/telemetry`）持久化接口，支持结构化 JSON 与中文通知文本双格式解析，保留最近历史与差值并记入左侧 `CAR` 运行日志；独立加盐哈希 `X-Vehicle-Token` 严格限于 `/api/vehicle*` 读写，不可访问米家控制与入户设定，并内置时间戳防倒退与连续重复去重保护（`v0.4.2`）。
 - **零依赖安卓 App「小鹏信息桥接」（[android-bridge/](android-bridge/)，`v0.1.1`）**：基于官方 Android 35 SDK 原生 `AppWidgetHost` + `NotificationListenerService` 实现，**无需无障碍权限**、无第三方依赖。仅监听小鹏 App（`com.xiaopeng.mycarinfo`）且主动跳过车牌号节点，读取桌面小组件明文电量（`charge_soc`）、续航（`odometer_info`）、更新时间戳（`calender`）及蓝牙锁车/充电通知后直推 `/api/vehicle`。默认零高频轮询，App 内支持自设 **主动刷新频率**（默认关闭，可选 30 分钟–4 小时）与 **自动上报间隔**（默认 30 分钟，可选有变化即报–2 小时）。本地一键编译签名：`powershell -ExecutionPolicy Bypass -File .\android-bridge\build_apk.ps1`。

@@ -8,6 +8,8 @@ export const VEHICLE_FOCUS_TARGET = [11.30, 0.35, 4.85];
 const CLAY_TONES = {
   p7_body_paint: 0xf0f1f3,
   p7_glass: 0xc8ced4,
+  p7_wheel_white: 0xf6f7f9,
+  p7_wheel_dark: 0x6c7078,
   p7_alloy: 0xb4b7bc,
   p7_rubber: 0x555860,
   p7_trim: 0xc2c5ca,
@@ -20,7 +22,9 @@ const CLAY_TONES = {
 const STUDIO_TONES = {
   p7_body_paint: 0x2b6b73,
   p7_glass: 0x273440,
-  p7_alloy: 0xb8bec7,
+  p7_wheel_white: 0xf0f3f6,
+  p7_wheel_dark: 0x1b1e24,
+  p7_alloy: 0xc2c8d0,
   p7_rubber: 0x23252a,
   p7_trim: 0x2c3038,
   p7_cabin: 0x363b44,
