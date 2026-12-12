@@ -27,7 +27,7 @@ from vehicle import VehicleStore
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 PROJECT_ID = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -324,7 +324,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("请输入入户密码")
             except (ValueError, TypeError, UnicodeDecodeError):
                 return self.respond(400, {"error": "登录请求格式有误"})
-            ok, retry_after = self.auth.verify_password(
+            ok, retry_after, max_expires_at = self.auth.authenticate(
                 data["password"], self.client_rate_key(expected)
             )
             if retry_after > 0:
@@ -335,9 +335,15 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if not ok:
                 return self.respond(401, {"error": "入户密码错误"})
-            token = self.auth.issue_token()
-            header = self.auth.cookie_header(token, secure=expected.startswith("https://"))
-            return self.respond(200, {"ok": True}, extra_headers=[("Set-Cookie", header)])
+            token, max_age = self.auth.issue_session(max_expires_at=max_expires_at)
+            header = self.auth.cookie_header(
+                token, secure=expected.startswith("https://"), max_age=max_age
+            )
+            payload = {"ok": True}
+            if max_expires_at is not None:
+                payload["temporary"] = True
+                payload["expires_at"] = int(token.split(".", 1)[0])
+            return self.respond(200, payload, extra_headers=[("Set-Cookie", header)])
         if path == "/api/auth/logout":
             if self.auth is None:
                 return self.respond(404, {"error": "接口不存在"})

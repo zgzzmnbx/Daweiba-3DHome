@@ -12,7 +12,15 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from auth import LOCK_DURATION, MAX_FAILS_GLOBAL, MAX_FAILS_PER_CLIENT, PanelAuth, save_auth_file
+from auth import (
+    LOCK_DURATION,
+    MAX_FAILS_GLOBAL,
+    MAX_FAILS_PER_CLIENT,
+    PanelAuth,
+    add_temp_password,
+    clear_temp_passwords,
+    save_auth_file,
+)
 from mijia import MijiaDirect
 from server import make_server
 from test_household import serve
@@ -85,6 +93,57 @@ class PanelAuthUnitTests(unittest.TestCase):
 
             now += 3601
             self.assertFalse(auth.verify_token(token))
+
+    def test_temporary_password_lifecycle_hot_reload_and_bounded_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            auth_path = Path(tmp) / "panel-auth.json"
+            now = 1_500_000.0
+            save_auth_file(auth_path, SYNTHETIC_DOOR_PASS, iterations=120_000)
+            before = json.loads(auth_path.read_text(encoding="utf-8"))
+            auth = PanelAuth.from_file(auth_path, ttl=14 * 86400, clock_fn=lambda: now)
+
+            with self.assertRaises(ValueError):
+                add_temp_password(auth_path, "123", iterations=120_000, now=now)
+
+            info = add_temp_password(
+                auth_path, "2468", ttl_seconds=86400, label="访客1天", iterations=120_000, now=now
+            )
+            self.assertEqual(info["expires_at"], int(now) + 86400)
+            self.assertEqual(info["active_count"], 1)
+
+            after_text = auth_path.read_text(encoding="utf-8")
+            self.assertNotIn("2468", after_text)
+            self.assertNotIn(SYNTHETIC_DOOR_PASS, after_text)
+            after = json.loads(after_text)
+            self.assertEqual(after["salt"], before["salt"])
+            self.assertEqual(after["hash"], before["hash"])
+            self.assertEqual(after["session_secret"], before["session_secret"])
+
+            # Existing PanelAuth instance picks up temp password via hot-reload
+            ok_p, retry_p, exp_p = auth.authenticate(SYNTHETIC_DOOR_PASS, "192.0.2.20")
+            self.assertEqual((ok_p, retry_p, exp_p), (True, 0, None))
+            tok_p, age_p = auth.issue_session(max_expires_at=exp_p)
+            self.assertEqual(age_p, 14 * 86400)
+
+            ok_t, retry_t, exp_t = auth.authenticate("2468", "192.0.2.21")
+            self.assertEqual((ok_t, retry_t, exp_t), (True, 0, int(now) + 86400))
+            tok_t, age_t = auth.issue_session(max_expires_at=exp_t)
+            self.assertEqual(age_t, 86400)
+            self.assertTrue(auth.verify_token(tok_t))
+
+            # At exact 24h boundary both temp password and temp session expire; primary stays valid
+            now += 86400
+            self.assertEqual(auth.authenticate("2468", "192.0.2.21"), (False, 0, None))
+            self.assertFalse(auth.verify_token(tok_t))
+            self.assertEqual(auth.authenticate(SYNTHETIC_DOOR_PASS, "192.0.2.20"), (True, 0, None))
+            self.assertTrue(auth.verify_token(tok_p))
+
+            # Clear removes active temp passwords immediately on hot-reload
+            add_temp_password(auth_path, "2468", ttl_seconds=86400, iterations=120_000, now=now)
+            self.assertTrue(auth.verify_password("2468", "192.0.2.22")[0])
+            self.assertEqual(clear_temp_passwords(auth_path), 1)
+            self.assertFalse(auth.verify_password("2468", "192.0.2.22")[0])
+            self.assertTrue(auth.verify_password(SYNTHETIC_DOOR_PASS, "192.0.2.22")[0])
 
 
 class UnifiedAuthServerTests(unittest.TestCase):
@@ -262,6 +321,73 @@ class UnifiedAuthServerTests(unittest.TestCase):
                         )
                         self.assertEqual(st_out, 200)
                         self.assertIn("Max-Age=0", hdrs_out["Set-Cookie"])
+
+    def test_temporary_password_login_caps_cookie_and_expires(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            auth_path = tmp_dir / "panel-auth.json"
+            now = 2_000_000.0
+            save_auth_file(auth_path, SYNTHETIC_DOOR_PASS, iterations=120_000)
+            add_temp_password(auth_path, "2468", ttl_seconds=86400, label="访客", iterations=120_000, now=now)
+            auth = PanelAuth.from_file(auth_path, clock_fn=lambda: now)
+
+            adapter = MijiaDirect(
+                "unused.json",
+                BASE_MAPPING,
+                client=FakeMijiaClient(),
+                catalog_path=tmp_dir / "catalog.json",
+                spec_fetcher=lambda st: RAW_SPECS[st],
+                cache_ttl=0,
+                sleep_fn=lambda _: None,
+            )
+            srv = make_server(
+                0,
+                adapter,
+                "https://panel.example:1286",
+                lan_origin="http://192.168.31.102:1286",
+                auth=auth,
+            )
+            with serve(srv) as url:
+                port = srv.server_port
+                host = f"127.0.0.1:{port}"
+                origin = f"http://{host}"
+                login_hdrs = {
+                    "Host": host,
+                    "Origin": origin,
+                    "X-Home-Panel": "1",
+                    "Content-Type": "application/json",
+                }
+                st, hdrs, body = request_raw(
+                    url + "/api/auth/login",
+                    headers=login_hdrs,
+                    data=b'{"password":"2468"}',
+                )
+                self.assertEqual(st, 200)
+                self.assertEqual(json.loads(body), {"ok": True, "temporary": True, "expires_at": int(now) + 86400})
+                self.assertIn("Max-Age=86400", hdrs["Set-Cookie"])
+                cookie_pair = hdrs["Set-Cookie"].split(";", 1)[0]
+
+                st_home, _, _ = request_raw(url + "/api/home", headers={"Host": host, "Cookie": cookie_pair})
+                self.assertEqual(st_home, 200)
+
+                now += 86401
+                st_home_exp, _, _ = request_raw(url + "/api/home", headers={"Host": host, "Cookie": cookie_pair})
+                self.assertEqual(st_home_exp, 401)
+                st_login_exp, _, _ = request_raw(
+                    url + "/api/auth/login",
+                    headers=login_hdrs,
+                    data=b'{"password":"2468"}',
+                )
+                self.assertEqual(st_login_exp, 401)
+
+                st_prim, hdrs_prim, body_prim = request_raw(
+                    url + "/api/auth/login",
+                    headers=login_hdrs,
+                    data=json.dumps({"password": SYNTHETIC_DOOR_PASS}).encode(),
+                )
+                self.assertEqual(st_prim, 200)
+                self.assertNotIn("temporary", json.loads(body_prim))
+                self.assertIn("Max-Age=1209600", hdrs_prim["Set-Cookie"])
 
 
 if __name__ == "__main__":
