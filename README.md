@@ -2,7 +2,7 @@
 
 聚龙湾 A1 镜像户型的交互式 3D 沙盘。可以在不同房间查看智能家居、预览生活场景、试摆家具，并在同一页面查看家庭网络与存储。
 
-[**公网演示**](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [下一步待办](#下一步待办) · [配置实户](#实户接入) · [v0.4.3](CHANGELOG.md) · [更新记录](CHANGELOG.md)
+[**公网演示**](https://118.196.107.182:1286/?style=studio&time=night) · [快速开始](#快速开始) · [项目进度](#项目进度) · [未完成与待办](#未完成与待办) · [接手指南](#智能体接手指南) · [配置实户](#实户接入) · [v0.4.4](CHANGELOG.md) · [更新记录](CHANGELOG.md)
 
 ![Daweiba 3DHome 夜景实拍。顶部是沙盘工具栏，中央是可旋转的镜像户型，左侧显示网络、家庭存储和运行日志，右侧是房间控制。](00-docs/01-验收/家庭运行监测.png)
 
@@ -11,13 +11,38 @@
 
 [装修试摆](https://118.196.107.182:1286/?mode=renovation&style=studio) · [爆炸视图](https://118.196.107.182:1286/?view=exploded&style=studio&time=night) · [白模日景](https://118.196.107.182:1286/?style=clay&time=day) · [精装雨夜](https://118.196.107.182:1286/?style=studio&time=night&weather=rain) · [冬夜飘雪](https://118.196.107.182:1286/?style=studio&time=night&weather=snow) · [赛博监测](https://118.196.107.182:1286/?theme=cyber&monitor=open&style=studio&time=night)
 
-## 下一步待办
+## 项目进度
 
-- [x] **米家实户直连与统一鉴权**。已完成米家账号设备目录同步、全属性控制面板、3D 赛博设备标签锚点与入户密码鉴权，按需补齐现场点位核量。
-- [x] **小米路由器与群晖 NAS 实时监测**。已接入小米路由器 WAN 状态、上下行速率与在线终端数，以及群晖 DS220j 各存储卷与外接 USB 容量监测（威联通按需补接）。
-- [x] **小鹏新 P7 3D 联动、车况中转槽位与安卓桥接**。已完成入户侧 1:1 星瀚绿 E29 联动、`vehicle.py` 作用域令牌中转与自研零依赖安卓 App「小鹏信息桥接」（`v0.1.1`）实车打通；后续可按需迁至共享副账号旧机常驻。
+当前代码基线为 **v0.4.4**（服务入口 [server.py](server.py)）。主线已完成 **3D 镜像沙盘与双风格渲染、装修量尺试摆、家庭网络/存储/天气监测、米家直连、小鹏 P7 车家联动与安卓桥接、统一入户鉴权及限时临时密码**；4070 主机已通过单实例统一服务常驻运行，当前处于「实户现场校核 + 二期功能待排期」阶段。
 
-[查看实户接入与验收标准](00-docs/00-PRD/02-当前版本计划.md#下一步待办)
+### 已完成模块
+
+| 领域 | 已实现能力与主要文件 | 当前状态 |
+| --- | --- | --- |
+| **3D 沙盘与视觉表现** | 基于 [聚龙湾-A1-边户.png](聚龙湾-A1-边户.png) 左右镜像建模（[web/plan.js](web/plan.js)、[web/model.js](web/model.js)），支持白模/精装双材质与独立烘焙地面、三渲二实时描边（[web/ink.js](web/ink.js)）、日景/夜景分房间受光（[web/room-lights.js](web/room-lights.js)）、爆炸三层视图（[web/assembly.js](web/assembly.js)）、定角/连续巡转（[web/turntable.js](web/turntable.js)）、漫游暹罗猫（[web/cat.js](web/cat.js)）、经典/赛博双主题、净览模式及无 WebGL 二维图纸回退（[web/drawings.js](web/drawings.js)） | 已交付验收（`v0.1.0`–`v0.3.0`）；墙高与部分家具为估算值，待现场复尺 |
+| **装修量尺与试摆** | 三维/平面/立面尺寸标注、九空间尺寸与面积查表、自定义长方体试摆、原家具缩放/旋转/复制/删除/撤销、碰撞越界提示、浏览器命名预设与 JSON 导入导出（[web/renovation.js](web/renovation.js)、[web/ren-plan.js](web/ren-plan.js)、[web/ren-dimensions.js](web/ren-dimensions.js)） | 已交付验收（`v0.1.0`） |
+| **智能家居控制与场景** | 演示家庭（`local/demo.sqlite3`，9 空间 / 16 槽位 / 4 场景）、Home Assistant 适配器（`--live`，[home.py](home.py)）与米家云端直连适配器（`--mijia`，[mijia.py](mijia.py)、[tools/mijia_setup.py](tools/mijia_setup.py)）；支持设备目录同步、全属性面板、3D 赛博设备标签与自定义锚点（`/api/mijia/pin`）、场景预检与逐项回执 | 演示与米家直连均已打通（`v0.3.0`）；现场点位与新增设备持续按需补录 |
+| **家庭运行监测与天气** | 左侧运行监测（[monitor.py](monitor.py)、[web/monitor.js](web/monitor.js)）：WAN 上下行波形、终端占比环图、NAS 分卷与 USB 外接盘容量告警（85%/80%）、面板往返时延、事件滚动日志；支持米家路由器直采（`mijia.py`）与群晖 DSM 独立采集（[synology.py](synology.py)）；滨海新区 Open-Meteo 天气与雨雪粒子/湿面倒影及国务院放假/农历倒计时（[outdoor.py](outdoor.py)、[web/outdoor.js](web/outdoor.js)） | 路由器与群晖 DS220j 已实户接入，天气与节日已上线；威联通 NAS 待实机接入 |
+| **小鹏新 P7 车家联动** | 入户侧 1:1 星瀚绿 E29 语义模型（已同步 v0.5.5 车身与白色十字轮毂，[web/vehicle-3d.js](web/vehicle-3d.js)、[tools/export_p7_asset.py](tools/export_p7_asset.py)）；车况中转槽位与对表（[vehicle.py](vehicle.py)，`/api/vehicle*`，作用域令牌 `X-Vehicle-Token`，防倒退与去重）；零依赖安卓桥接 App「小鹏信息桥接」（[android-bridge/](android-bridge/)，`v0.1.1`） | 已在真机与 3D 沙盘打通（`v0.4.0`–`v0.4.3`）；长期副账号旧机常驻待落位 |
+| **统一鉴权与多入口部署** | PBKDF2-SHA256 主入户密码、HMAC 会话 Cookie、防爆破锁定及限时临时密码与文件热加载（[auth.py](auth.py)、`v0.4.4`）；4070 单实例计划任务 `Julongwan-Home-Panel`（[ops/Install-WindowsUnified.ps1](ops/Install-WindowsUnified.ps1)）同时承载本机、家庭内网、Tailscale 与火山云 Caddy 公网入口（[ops/public/](ops/public/)） | 已部署运行（`v0.3.0` / `v0.4.4`） |
+
+## 未完成与待办
+
+未完成事项分为「实户现场校准与接入缺口」和「二/三期功能扩展」，详细验收口径见 [当前版本计划](00-docs/00-PRD/02-当前版本计划.md) 与 [全屋设备与家庭状态沙盘 PRD](00-docs/00-PRD/03-全屋设备与家庭状态沙盘PRD.md)。
+
+### 实户接入与现场核量
+
+- [ ] **户型层高、门窗与点位现场核量**：当前模型墙高暂按 2.70 m、门高按 2.10 m 估算，家具及设备高度为示意值；现场复测后需校准 [web/plan.js](web/plan.js) 并重跑地面烘焙。
+- [ ] **威联通（QNAP）NAS 实机接入**：目前仅完成群晖 DSM 接入（[synology.py](synology.py)）；待确认威联通型号与系统版本（QTS / QuTS），通过 HA QNAP 集成、只读 SNMP 或专用采集器补齐存储卷与盘位健康监测。
+- [ ] **小鹏信息桥接长期常驻**：已完成主机端联调；按计划迁至「分享副账号 + 闲置安卓旧机常驻供电」，并长期观察实车对表与自动上报稳定性。
+- [ ] **Home Assistant（`--live`）本地实体补齐（按需）**：若后续需将非米家生态（如跨品牌传感器、UPS、播放器）统一经 HA 接入，再补全 `local/entities.json` 与 `local/monitor.json`。
+
+### 二 / 三期功能规划
+
+- [ ] **图形化设备绑定与点位拖拽**：支持在界面内从实户设备列表选择实体、指定房间并在俯视图直接拖拽调整三维落点。
+- [ ] **自定义生活场景**：当前固定为回家、离家、观影、晚安 4 组场景，后续支持家庭成员自建、编辑和重排场景步骤。
+- [ ] **家庭提醒与双机备份 / UPS 看板**：包括阳台开窗+降雨收衣提醒、离家未关窗灯提醒、群晖/威联通跨机备份状态看板、UPS 供电与分路耗电统计。
+- [ ] **更多设备与家庭墙屏**：扫地机与影音播放器联动、门窗/漏水/人体传感器历史曲线、Zigbee2MQTT / Matter 扩展，以及常驻墙屏平板专用认证与交互适配。
 
 ## 快速开始
 
@@ -127,26 +152,62 @@ cd Daweiba-3DHome
 2. **手机端接入（小鹏信息桥接 / 独立令牌）**：在车况面板「配置接入」生成独立推送令牌（磁盘仅在 `local/vehicle-token.json` 保存加盐哈希；命令行可执行 `py -3 vehicle.py --init-token local/vehicle-token.json`）。安装 `android-bridge/` 编译产出的「小鹏信息桥接」APK 后，依次点「绑定 4×2」→「去开启通知使用权」→ 粘贴令牌保存并点「立即同步」即可（支持公网 HTTPS / 局域网 / Tailscale 一键切换）。
 3. **第三方推送 / 共享副账号**：外部脚本或车内副机亦可在请求头携带 `Authorization: Bearer <令牌>` 或 `X-Vehicle-Token: <令牌>` 向 `/api/vehicle` 提交 JSON 或 `{"text": "...", "source": "phone_notify"}`。
 
-## 开发与文档
+## 智能体接手指南
 
-| 想了解 | 从这里开始 |
+为便于其他 AI 智能体快速理解项目上下文并安全接手开发，建议按以下顺序与约定开展工作：
+
+### 1. 必读上下文顺序
+
+1. [AGENTS.md](AGENTS.md)：项目长期约束、坐标系换向、烘焙与版本更新硬性规范。
+2. 本文档（[README.md](README.md)）：当前阶段、已完成/未完成边界、运行模式与验证命令。
+3. [产品总览 PRD](00-docs/00-PRD/01-产品总览PRD.md)、[当前版本计划与验收](00-docs/00-PRD/02-当前版本计划.md)、[全屋设备与家庭状态沙盘 PRD](00-docs/00-PRD/03-全屋设备与家庭状态沙盘PRD.md)、[大屏交互样稿](00-docs/00-PRD/04-赛博数字大屏样稿.html)：业务口径、已验收里程碑与二/三期规划。
+4. [CHANGELOG.md](CHANGELOG.md)（最近 5 个版本）与 [CHANGELOG-历史归档.md](CHANGELOG-历史归档.md)。
+
+### 2. 代码结构速览
+
+| 模块 / 目录 | 职责说明 |
 | --- | --- |
-| 户型如何标定、镜像及布置设备点位 | [原始户型图](聚龙湾-A1-边户.png) · [米制平面数据](web/plan.js) · [产品 PRD](00-docs/00-PRD/01-产品总览PRD.md) |
-| 三渲二如何呈现材质、轮廓和房间受光 | [住宅模型](web/model.js) · [描线渲染](web/ink.js) · [房间照明](web/room-lights.js) |
-| 设备、场景与车况中转如何接入 | [家庭状态与场景](home.py) · [本机 HTTP 服务](server.py) · [车况中转模块](vehicle.py) |
-| 小鹏手机端桥接与模型导出工具 | [小鹏信息桥接安卓工程](android-bridge/) · [P7 模型导出脚本](tools/export_p7_asset.py) |
-| 已交付功能与下一步规划 | [版本验收记录](00-docs/00-PRD/02-当前版本计划.md) · [家庭网络、双 NAS 与天气规划](00-docs/00-PRD/03-全屋设备与家庭状态沙盘PRD.md) · [大屏交互样稿](00-docs/00-PRD/04-赛博数字大屏样稿.html) |
+| [server.py](server.py) | HTTP 服务入口、CLI 参数解析、Origin/Auth 校验、静态资源与 `/api/*` 路由（含 `VERSION` 常量） |
+| [home.py](home.py) | 演示家庭（SQLite）、Home Assistant REST 适配器（`--live`）、9 空间 / 16 槽位与 4 场景预检/回执 |
+| [mijia.py](mijia.py)、[tools/mijia_setup.py](tools/mijia_setup.py) | 米家云端直连适配器（`--mijia`）、MIoT 规格缓存、3D 标签锚点持久化与小米路由器监测 |
+| [synology.py](synology.py)、[monitor.py](monitor.py)、[outdoor.py](outdoor.py) | 群晖 DSM 只读存储采集、家庭网络/存储波形与事件流、滨海新区天气与农历/节日日历 |
+| [vehicle.py](vehicle.py)、[android-bridge/](android-bridge/) | 小鹏 P7 车况槽位与通知文本解析、`X-Vehicle-Token` 鉴权、自研零依赖 Android 桥接源码与 APK 构建脚本 |
+| [auth.py](auth.py)、[web/login.html](web/login.html) | 主入户密码 + 限时临时密码（`--add-temp`）、HMAC 会话 Cookie 与防爆破锁定 |
+| [web/plan.js](web/plan.js)、[web/model.js](web/model.js)、[web/ink.js](web/ink.js)、[web/room-lights.js](web/room-lights.js)、[web/viewer.js](web/viewer.js)、[web/app.js](web/app.js) | 镜像平面与设备锚点定义、白模/精装几何、三渲二描边、分房间受光、镜头/取景、前端主控与状态同步 |
+| [web/renovation.js](web/renovation.js)、[web/monitor.js](web/monitor.js)、[web/vehicle-3d.js](web/vehicle-3d.js) | 装修量尺与试摆、运行监测图表与日志、小鹏 E29 三维车模与车况面板 |
+| [tools/](tools/)、[ops/](ops/) | 地面烘焙（`bake_surfaces.py`）、P7 模型导出（`export_p7_asset.py`）、Windows 统一计划任务与公网 Caddy 部署模板 |
 
-从项目根目录运行协议回归（共 51 项单元测试）。测试使用临时数据库和模拟 Home Assistant 服务。
+### 3. 接手关键约束
+
+- **镜像坐标系**：[聚龙湾-A1-边户.png](聚龙湾-A1-边户.png) 为原始图面；实际户型为原图**左右镜像**（俯视入户和阳台在右、主卧在左），平面坐标、墙洞与设备点位统一维护在 [web/plan.js](web/plan.js)。
+- **地面烘焙联动**：修改墙体、固定家具或地面铺装后，必须运行 `python tools/bake_surfaces.py --channel msedge` 重新生成白模（`1024×1024`）和精装（`1536×1536`）地面贴图。
+- **运行环境区分**：演示模式仅用 Python 3.10+ 标准库即可运行；`--mijia` 模式依赖 `mijiaAPI`，须使用项目虚拟环境 `.venv\Scripts\python.exe` 启动。
+- **敏感数据边界**：所有密码哈希、米家登录态、NAS 凭据、设备映射和运行库文件统一放在 `local/`（已在 `.gitignore` 中忽略）；参考模板在 [config/](config/)，**严禁将 `local/` 下的密钥、令牌或设备 ID 写入源码或提交到 Git**。
+- **版本与变更记录**：每次交付前同步更新 [server.py](server.py) 的 `VERSION` 与 [CHANGELOG.md](CHANGELOG.md)（`CHANGELOG.md` 最多保留最近 5 个版本，较早条目移入 [CHANGELOG-历史归档.md](CHANGELOG-历史归档.md)）。
+
+### 4. 回归与验证命令
+
+从项目根目录运行单元测试（当前共 **53 项**，使用临时数据库与模拟服务）：
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
+如果本地使用项目虚拟环境，可执行 `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`。
+
 <details>
 <summary>浏览器回归与地面烘焙</summary>
 
-在安装了 Python Playwright 和 Edge 的开发机上，运行 `python tests/check_render_styles.py` 验证桌面与手机布局、双材质、日夜照明及设备操作。`python tests/check_exploded.py` 验证分层、点选、右键平移和双指手势，`python tests/check_turntable.py` 验证定角巡转和房间特写，`python tests/check_outdoor.py` 验证天气与节日，`python tests/check_vehicle.py` 验证 E29 车体联动与车况面板，`python tests/check_monitor.py` 验证动态图表、设备回执、日志滚动、断开与恢复、手机监测抽屉及实户缺测。镜像几何可用 Node.js 运行 `node --test tests/mirrored-layout.mjs`。
+在安装了 Python Playwright 和 Edge 的开发机上，可按模块运行端到端回归：
+
+- `python tests/check_render_styles.py`：桌面与手机布局、双材质、日夜照明及设备操作
+- `python tests/check_exploded.py`：爆炸分层、点选、右键平移和双指手势
+- `python tests/check_turntable.py`：定角巡转和房间特写
+- `python tests/check_outdoor.py`：天气与节日联动
+- `python tests/check_vehicle.py`：E29 车体联动与车况面板
+- `python tests/check_monitor.py`：动态图表、设备回执、日志滚动、断开与恢复、手机监测抽屉及实户缺测
+- `python tests/check_renovation.py`：装修试摆在二维与三维视图间的状态同步与预设保存
+- `node --test tests/mirrored-layout.mjs`：镜像几何坐标与设备点位回归（2 项）
 
 墙高暂按 2.70 m、门高按 2.10 m 建模，家具及设备高度待现场核量。修改固定几何或铺装后，运行 `python tools/bake_surfaces.py --channel msedge`。烘焙器从 64 个方向计算地面遮蔽，生成 1024 × 1024 的白模贴图与 1536 × 1536 的精装贴图。
 
@@ -157,7 +218,7 @@ python -m unittest discover -s tests -v
 
 现在统一由 4070 主机端口 `18765` 上的单个 `--mijia` 实户实例同时承载本机、家庭内网、Tailscale 私网与公网入口，并通过 `--auth-file local/panel-auth.json` 强制校验入户密码与签名会话 Cookie。[本机](http://127.0.0.1:18765/) · [家庭内网](http://192.168.31.102:1286/) · [公网入口](https://118.196.107.182:1286/)
 
-- **入户密码设置与修改**：在项目根目录运行 `py -3 auth.py --set local/panel-auth.json`，密码以加盐 PBKDF2-SHA256 哈希保存，不存明文；同一客户端连续输错 5 次或全局累计 20 次将锁定 5 分钟。
+- **入户密码设置与修改**：在项目根目录运行 `py -3 auth.py --set local/panel-auth.json`，密码以加盐 PBKDF2-SHA256 哈希保存，不存明文；同一客户端连续输错 5 次或全局累计 20 次将锁定 5 分钟。如需签发限时访客/临时密码，可运行 `py -3 auth.py --add-temp local/panel-auth.json --hours 24`（不影响主密码与既有会话，到期后临时密码及对应会话自动失效；可用 `--clear-temp local/panel-auth.json` 立即清空）。
 - **一键部署 / 恢复统一服务**：在管理员 PowerShell 运行 `powershell.exe -ExecutionPolicy RemoteSigned -File .\ops\Install-WindowsUnified.ps1`，将注册唯一常驻计划任务 `Julongwan-Home-Panel`，清理旧的多实例任务，并挂载 `tailscale serve --bg --tcp=18765 tcp://127.0.0.1:18765`。
 - **家庭内网与公网网关**：家庭网卡将 TCP 1286 转发至 `127.0.0.1:18765`；公网由火山云 Caddy（`julong-public.service`）经 Tailscale 转发到同一个服务，各入口均校验 `Host` 与写请求 `Origin`（公网写 Cookie 附加 `Secure`）。
 - **调试完成后适时关闭公网**：到火山云停用 `systemctl disable --now julong-public.service` 即可切断公网，本机、`192.168.31.102:1286` 与 Tailscale 私网入口不受影响。停用全部远程端口可执行 `tailscale serve --tcp=18765 off`，停止本机常驻服务可执行 `Stop-ScheduledTask -TaskName Julongwan-Home-Panel`。
